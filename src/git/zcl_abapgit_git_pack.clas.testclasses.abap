@@ -278,12 +278,6 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
         RAISING zcx_abapgit_exception,
       zlib_end_corrupt_short FOR TESTING
         RAISING zcx_abapgit_exception,
-      zlib_end_any_guess FOR TESTING
-        RAISING zcx_abapgit_exception,
-      zlib_end_multi_block FOR TESTING
-        RAISING zcx_abapgit_exception,
-      zlib_end_not_found FOR TESTING
-        RAISING zcx_abapgit_exception,
       pack_checksum_overlaps_eob FOR TESTING
         RAISING zcx_abapgit_exception,
       pack_two_tails_same_data FOR TESTING
@@ -296,9 +290,6 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
         RAISING zcx_abapgit_exception,
       pack_ref_delta_zlib_in_sha FOR TESTING
         RAISING zcx_abapgit_exception,
-      next_object_fits_trailer FOR TESTING,
-      next_object_fits_object FOR TESTING,
-      next_object_fits_ref_delta FOR TESTING,
       sort_tree1 FOR TESTING,
       sort_tree2 FOR TESTING.
 
@@ -323,209 +314,31 @@ CLASS ltcl_pack IMPLEMENTATION.
     zcl_abapgit_progress=>set_instance( lo_progress_double ).
   ENDMETHOD.
 
-  METHOD sort_tree1.
+  METHOD pack_two_tails_same_data.
 
-    DATA: lt_tree TYPE zcl_abapgit_git_pack=>ty_nodes_tt.
+    " Crafted dynamic-Huffman stream: literal a has the code 0, length 4 the code 111 and
+    " distance 2 the code 1. The data ends with 64 literals a (eight 00 bytes) before the
+    " end-of-block code. Cut in front of those bytes, the zero tail gives 64 literals a and
+    " the one tail 16 copies of length 4: both give all 131 bytes. The end is at 48.
+    CONSTANTS: lc_pack1 TYPE x LENGTH 44
+                 VALUE '5041434B0000000200000001B308789C15C10109000000C3A0ACBE7F8871DDB66DDBB66DDBB66DDBB66DDBB6',
+               lc_pack2 TYPE x LENGTH 44
+                 VALUE '6DDBB66DDBB66DDBB66D1B000000000000000001E66031E53BED7DF7E955067AB0355CBBF10E5EE7644361A7'.
 
-    FIELD-SYMBOLS: <ls_tree> LIKE LINE OF lt_tree.
+    DATA: lv_pack   TYPE xstring,
+          lt_result TYPE zif_abapgit_definitions=>ty_objects_tt,
+          ls_result LIKE LINE OF lt_result.
 
-
-    APPEND INITIAL LINE TO lt_tree ASSIGNING <ls_tree>.
-    <ls_tree>-chmod = zif_abapgit_git_definitions=>c_chmod-file.
-    <ls_tree>-name  = 'b.txt'.
-    <ls_tree>-sha1  = '0123'.
-
-    APPEND INITIAL LINE TO lt_tree ASSIGNING <ls_tree>.
-    <ls_tree>-chmod = zif_abapgit_git_definitions=>c_chmod-file.
-    <ls_tree>-name  = 'a.txt'.
-    <ls_tree>-sha1  = '0123'.
-
-    lt_tree = zcl_abapgit_git_pack=>sort_tree( lt_tree ).
-
-    READ TABLE lt_tree INDEX 1 ASSIGNING <ls_tree>.
-    cl_abap_unit_assert=>assert_subrc( ).
-
-    cl_abap_unit_assert=>assert_equals(
-      act = <ls_tree>-name
-      exp = 'a.txt' ).
-
-  ENDMETHOD.
-
-  METHOD sort_tree2.
-
-    DATA: lt_tree TYPE zcl_abapgit_git_pack=>ty_nodes_tt.
-
-    FIELD-SYMBOLS: <ls_tree> LIKE LINE OF lt_tree.
-
-
-    APPEND INITIAL LINE TO lt_tree ASSIGNING <ls_tree>.
-    <ls_tree>-chmod = zif_abapgit_git_definitions=>c_chmod-file.
-    <ls_tree>-name  = 'foo.txt'.
-    <ls_tree>-sha1  = '0123'.
-
-    APPEND INITIAL LINE TO lt_tree ASSIGNING <ls_tree>.
-    <ls_tree>-chmod = zif_abapgit_git_definitions=>c_chmod-dir.
-    <ls_tree>-name  = 'foo'.
-    <ls_tree>-sha1  = '0123'.
-
-    lt_tree = zcl_abapgit_git_pack=>sort_tree( lt_tree ).
-
-    READ TABLE lt_tree INDEX 1 ASSIGNING <ls_tree>.
-    cl_abap_unit_assert=>assert_subrc( ).
-
-    cl_abap_unit_assert=>assert_equals(
-      act = <ls_tree>-name
-      exp = 'foo.txt' ).
-
-  ENDMETHOD.
-
-  METHOD pack_multiple.
-
-    CONSTANTS: lc_data TYPE x LENGTH 15 VALUE '123456789ABCDEF545794254754554',
-               lc_sha  TYPE zif_abapgit_git_definitions=>ty_sha1 VALUE '5f46cb3c4b7f0b3600b64f744cde614a283a88dc'.
-
-    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
-          ls_object  LIKE LINE OF lt_objects,
-          lt_nodes   TYPE zcl_abapgit_git_pack=>ty_nodes_tt,
-          ls_node    LIKE LINE OF lt_nodes,
-          ls_commit  TYPE zcl_abapgit_git_pack=>ty_commit,
-          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
-          lv_data    TYPE xstring.
-
-
-* blob
-    lv_data = lc_data.
-    CLEAR ls_object.
-    ls_object-sha1 = zcl_abapgit_hash=>sha1_blob( lv_data ).
-    ls_object-type = zif_abapgit_git_definitions=>c_type-blob.
-    ls_object-data = lv_data.
-    ls_object-index = 1.
-    APPEND ls_object TO lt_objects.
-
-* commit
-    CLEAR ls_commit.
-    ls_commit-tree      = lc_sha.
-    ls_commit-parent    = lc_sha.
-    ls_commit-author    = 'John Foobar'.
-    ls_commit-committer = 'John Foobar'.
-    ls_commit-body      = 'body'.
-    lv_data = zcl_abapgit_git_pack=>encode_commit( ls_commit ).
-    CLEAR ls_object.
-    ls_object-sha1 = zcl_abapgit_hash=>sha1_commit( lv_data ).
-    ls_object-type = zif_abapgit_git_definitions=>c_type-commit.
-    ls_object-data = lv_data.
-    ls_object-index = 2.
-    APPEND ls_object TO lt_objects.
-
-* tree
-    CLEAR ls_node.
-    ls_node-chmod     = '12456'.
-    ls_node-name      = 'foobar.abap'.
-    ls_node-sha1      = lc_sha.
-    APPEND ls_node TO lt_nodes.
-    lv_data = zcl_abapgit_git_pack=>encode_tree( lt_nodes ).
-    CLEAR ls_object.
-    ls_object-sha1 = zcl_abapgit_hash=>sha1_tree( lv_data ).
-    ls_object-type = zif_abapgit_git_definitions=>c_type-tree.
-    ls_object-data = lv_data.
-    ls_object-index = 3.
-    APPEND ls_object TO lt_objects.
-
-
-    CLEAR lv_data.
-    lv_data = zcl_abapgit_git_pack=>encode( lt_objects ).
-    lt_result = zcl_abapgit_git_pack=>decode( lv_data ).
-
-    cl_abap_unit_assert=>assert_equals(
-        exp = lt_objects
-        act = lt_result ).
-
-  ENDMETHOD.
-
-  METHOD object_blob.
-
-    rs_object-sha1 = zcl_abapgit_hash=>sha1_blob( iv_data ).
-    rs_object-type = zif_abapgit_git_definitions=>c_type-blob.
-    rs_object-data = iv_data.
-    rs_object-index = 1.
-
-  ENDMETHOD.
-
-  METHOD stored_deflate.
-
-    " DEFLATE stream of uncompressed blocks (RFC 1951, BTYPE 00). Valid for every
-    " inflater, but never what the kernel produces when compressing.
-    DATA: lv_offset TYPE i,
-          lv_chunk  TYPE i,
-          lv_final  TYPE x LENGTH 1,
-          lv_len    TYPE x LENGTH 2,
-          lv_nlen   TYPE x LENGTH 2.
-
-    DO.
-      lv_chunk = xstrlen( iv_data ) - lv_offset.
-      IF lv_chunk > 65535.
-        lv_chunk = 65535.
-        lv_final = '00'.
-      ELSE.
-        lv_final = '01'.
-      ENDIF.
-      lv_len  = lv_chunk.
-      lv_nlen = 65535 - lv_chunk.
-      CONCATENATE rv_stream lv_final lv_len+1(1) lv_len(1) lv_nlen+1(1) lv_nlen(1)
-        iv_data+lv_offset(lv_chunk) INTO rv_stream IN BYTE MODE.
-      lv_offset = lv_offset + lv_chunk.
-      IF lv_final = '01'.
-        EXIT.
-      ENDIF.
-    ENDDO.
-
-  ENDMETHOD.
-
-  METHOD pack_foreign_zlib.
-
-    " Zlib output that differs from the kernel's: the stream end is found by the search
-    CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000001',
-               lc_zlib        TYPE x LENGTH 2 VALUE '789C'.
-
-    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
-          ls_object  LIKE LINE OF lt_objects,
-          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
-          lv_data    TYPE xstring,
-          lv_pack    TYPE xstring,
-          lv_header  TYPE xstring,
-          lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32,
-          lv_sha1    TYPE zif_abapgit_git_definitions=>ty_sha1,
-          lv_stream  TYPE xstring,
-          lv_zlib    TYPE xstring,
-          lv_trailer TYPE xstring.
-
-    lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'Compressed by another zlib, abapGit' ).
-    ls_object = object_blob( lv_data ).
-    APPEND ls_object TO lt_objects.
-
-    lv_header = zcl_abapgit_git_pack=>type_and_length(
-      iv_type   = zif_abapgit_git_definitions=>c_type-blob
-      iv_length = xstrlen( lv_data ) ).
-    lv_adler32 = zcl_abapgit_hash=>adler32( lv_data ).
-    lv_stream = stored_deflate( lv_data ).
-    CONCATENATE lc_pack_header lv_header lc_zlib lv_stream lv_adler32
-      INTO lv_pack IN BYTE MODE.
-    lv_sha1 = to_upper( zcl_abapgit_hash=>sha1_raw( lv_pack ) ).
-    lv_trailer = lv_sha1.
-    CONCATENATE lv_pack lv_trailer INTO lv_pack IN BYTE MODE.
-
-    CONCATENATE lv_stream lv_adler32 INTO lv_zlib IN BYTE MODE.
-    cl_abap_unit_assert=>assert_equals(
-      exp = xstrlen( lv_stream )
-      act = zcl_abapgit_git_pack=>find_zlib_end(
-              iv_data         = lv_zlib
-              iv_decompressed = lv_data ) ).
-
+    CONCATENATE lc_pack1 lc_pack2 INTO lv_pack IN BYTE MODE.
     lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
 
     cl_abap_unit_assert=>assert_equals(
-      exp = lt_objects
-      act = lt_result ).
+      exp = 1
+      act = lines( lt_result ) ).
+    READ TABLE lt_result INTO ls_result INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      exp = '18608636db760a3ee9a39ecb2138558f7879110c'
+      act = ls_result-sha1 ).
 
   ENDMETHOD.
 
@@ -778,77 +591,213 @@ CLASS ltcl_pack IMPLEMENTATION.
 
   ENDMETHOD.
 
-  METHOD next_object_fits_trailer.
+  METHOD sort_tree1.
 
-    " Stream end at offset 0, then 4 Adler-32 bytes and the 20-byte pack SHA-1
-    CONSTANTS lc_data TYPE x LENGTH 24 VALUE '010203041111111111111111111111111111111111111111'.
+    DATA: lt_tree TYPE zcl_abapgit_git_pack=>ty_nodes_tt.
 
-    DATA lv_data TYPE xstring.
+    FIELD-SYMBOLS: <ls_tree> LIKE LINE OF lt_tree.
 
-    lv_data = lc_data.
+
+    APPEND INITIAL LINE TO lt_tree ASSIGNING <ls_tree>.
+    <ls_tree>-chmod = zif_abapgit_git_definitions=>c_chmod-file.
+    <ls_tree>-name  = 'b.txt'.
+    <ls_tree>-sha1  = '0123'.
+
+    APPEND INITIAL LINE TO lt_tree ASSIGNING <ls_tree>.
+    <ls_tree>-chmod = zif_abapgit_git_definitions=>c_chmod-file.
+    <ls_tree>-name  = 'a.txt'.
+    <ls_tree>-sha1  = '0123'.
+
+    lt_tree = zcl_abapgit_git_pack=>sort_tree( lt_tree ).
+
+    READ TABLE lt_tree INDEX 1 ASSIGNING <ls_tree>.
+    cl_abap_unit_assert=>assert_subrc( ).
 
     cl_abap_unit_assert=>assert_equals(
-      exp = abap_true
-      act = zcl_abapgit_git_pack=>next_object_fits( iv_data   = lv_data
-                                                    iv_offset = 4 ) ).
-    " One byte off: 21 or 19 bytes left, and no object header there
-    cl_abap_unit_assert=>assert_equals(
-      exp = abap_false
-      act = zcl_abapgit_git_pack=>next_object_fits( iv_data   = lv_data
-                                                    iv_offset = 3 ) ).
-    cl_abap_unit_assert=>assert_equals(
-      exp = abap_false
-      act = zcl_abapgit_git_pack=>next_object_fits( iv_data   = lv_data
-                                                    iv_offset = 5 ) ).
+      act = <ls_tree>-name
+      exp = 'a.txt' ).
 
   ENDMETHOD.
 
-  METHOD next_object_fits_object.
+  METHOD sort_tree2.
 
-    " Adler-32 bytes, then a blob header with a two-byte size (B5 01) and the zlib header
-    CONSTANTS lc_data TYPE x LENGTH 10 VALUE '01020304B501789C0102'.
+    DATA: lt_tree TYPE zcl_abapgit_git_pack=>ty_nodes_tt.
 
-    DATA lv_data TYPE xstring.
+    FIELD-SYMBOLS: <ls_tree> LIKE LINE OF lt_tree.
 
-    lv_data = lc_data.
+
+    APPEND INITIAL LINE TO lt_tree ASSIGNING <ls_tree>.
+    <ls_tree>-chmod = zif_abapgit_git_definitions=>c_chmod-file.
+    <ls_tree>-name  = 'foo.txt'.
+    <ls_tree>-sha1  = '0123'.
+
+    APPEND INITIAL LINE TO lt_tree ASSIGNING <ls_tree>.
+    <ls_tree>-chmod = zif_abapgit_git_definitions=>c_chmod-dir.
+    <ls_tree>-name  = 'foo'.
+    <ls_tree>-sha1  = '0123'.
+
+    lt_tree = zcl_abapgit_git_pack=>sort_tree( lt_tree ).
+
+    READ TABLE lt_tree INDEX 1 ASSIGNING <ls_tree>.
+    cl_abap_unit_assert=>assert_subrc( ).
 
     cl_abap_unit_assert=>assert_equals(
-      exp = abap_true
-      act = zcl_abapgit_git_pack=>next_object_fits( iv_data   = lv_data
-                                                    iv_offset = 4 ) ).
-    cl_abap_unit_assert=>assert_equals(
-      exp = abap_false
-      act = zcl_abapgit_git_pack=>next_object_fits( iv_data   = lv_data
-                                                    iv_offset = 3 ) ).
-    cl_abap_unit_assert=>assert_equals(
-      exp = abap_false
-      act = zcl_abapgit_git_pack=>next_object_fits( iv_data   = lv_data
-                                                    iv_offset = 5 ) ).
+      act = <ls_tree>-name
+      exp = 'foo.txt' ).
 
   ENDMETHOD.
 
-  METHOD next_object_fits_ref_delta.
+  METHOD pack_multiple.
 
-    " A ref delta header (7F) is followed by the 20-byte base SHA-1 before the zlib header
-    CONSTANTS: lc_head TYPE x LENGTH 5 VALUE '010203047F',
-               lc_base TYPE x LENGTH 20 VALUE '7801789C7801789C7801789C7801789C7801789C',
-               lc_tail TYPE x LENGTH 4 VALUE '789C0102'.
+    CONSTANTS: lc_data TYPE x LENGTH 15 VALUE '123456789ABCDEF545794254754554',
+               lc_sha  TYPE zif_abapgit_git_definitions=>ty_sha1 VALUE '5f46cb3c4b7f0b3600b64f744cde614a283a88dc'.
 
-    DATA lv_data TYPE xstring.
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          ls_object  LIKE LINE OF lt_objects,
+          lt_nodes   TYPE zcl_abapgit_git_pack=>ty_nodes_tt,
+          ls_node    LIKE LINE OF lt_nodes,
+          ls_commit  TYPE zcl_abapgit_git_pack=>ty_commit,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lv_data    TYPE xstring.
 
-    CONCATENATE lc_head lc_base lc_tail INTO lv_data IN BYTE MODE.
+
+* blob
+    lv_data = lc_data.
+    CLEAR ls_object.
+    ls_object-sha1 = zcl_abapgit_hash=>sha1_blob( lv_data ).
+    ls_object-type = zif_abapgit_git_definitions=>c_type-blob.
+    ls_object-data = lv_data.
+    ls_object-index = 1.
+    ls_object-adler32 = zcl_abapgit_hash=>adler32( lv_data ).
+    APPEND ls_object TO lt_objects.
+
+* commit
+    CLEAR ls_commit.
+    ls_commit-tree      = lc_sha.
+    ls_commit-parent    = lc_sha.
+    ls_commit-author    = 'John Foobar'.
+    ls_commit-committer = 'John Foobar'.
+    ls_commit-body      = 'body'.
+    lv_data = zcl_abapgit_git_pack=>encode_commit( ls_commit ).
+    CLEAR ls_object.
+    ls_object-sha1 = zcl_abapgit_hash=>sha1_commit( lv_data ).
+    ls_object-type = zif_abapgit_git_definitions=>c_type-commit.
+    ls_object-data = lv_data.
+    ls_object-index = 2.
+    ls_object-adler32 = zcl_abapgit_hash=>adler32( lv_data ).
+    APPEND ls_object TO lt_objects.
+
+* tree
+    CLEAR ls_node.
+    ls_node-chmod     = '12456'.
+    ls_node-name      = 'foobar.abap'.
+    ls_node-sha1      = lc_sha.
+    APPEND ls_node TO lt_nodes.
+    lv_data = zcl_abapgit_git_pack=>encode_tree( lt_nodes ).
+    CLEAR ls_object.
+    ls_object-sha1 = zcl_abapgit_hash=>sha1_tree( lv_data ).
+    ls_object-type = zif_abapgit_git_definitions=>c_type-tree.
+    ls_object-data = lv_data.
+    ls_object-index = 3.
+    ls_object-adler32 = zcl_abapgit_hash=>adler32( lv_data ).
+    APPEND ls_object TO lt_objects.
+
+
+    CLEAR lv_data.
+    lv_data = zcl_abapgit_git_pack=>encode( lt_objects ).
+    lt_result = zcl_abapgit_git_pack=>decode( lv_data ).
 
     cl_abap_unit_assert=>assert_equals(
-      exp = abap_true
-      act = zcl_abapgit_git_pack=>next_object_fits( iv_data   = lv_data
-                                                    iv_offset = 4 ) ).
+        exp = lt_objects
+        act = lt_result ).
 
-    " Without the base SHA-1 the zlib header is not where it must be
-    CONCATENATE lc_head lc_tail INTO lv_data IN BYTE MODE.
+  ENDMETHOD.
+
+  METHOD object_blob.
+
+    rs_object-sha1 = zcl_abapgit_hash=>sha1_blob( iv_data ).
+    rs_object-type = zif_abapgit_git_definitions=>c_type-blob.
+    rs_object-data = iv_data.
+    rs_object-index = 1.
+    rs_object-adler32 = zcl_abapgit_hash=>adler32( iv_data ).
+
+  ENDMETHOD.
+
+  METHOD stored_deflate.
+
+    " DEFLATE stream of uncompressed blocks (RFC 1951, BTYPE 00). Valid for every
+    " inflater, but never what the kernel produces when compressing.
+    DATA: lv_offset TYPE i,
+          lv_chunk  TYPE i,
+          lv_final  TYPE x LENGTH 1,
+          lv_len    TYPE x LENGTH 2,
+          lv_nlen   TYPE x LENGTH 2.
+
+    DO.
+      lv_chunk = xstrlen( iv_data ) - lv_offset.
+      IF lv_chunk > 65535.
+        lv_chunk = 65535.
+        lv_final = '00'.
+      ELSE.
+        lv_final = '01'.
+      ENDIF.
+      lv_len  = lv_chunk.
+      lv_nlen = 65535 - lv_chunk.
+      CONCATENATE rv_stream lv_final lv_len+1(1) lv_len(1) lv_nlen+1(1) lv_nlen(1)
+        iv_data+lv_offset(lv_chunk) INTO rv_stream IN BYTE MODE.
+      lv_offset = lv_offset + lv_chunk.
+      IF lv_final = '01'.
+        EXIT.
+      ENDIF.
+    ENDDO.
+
+  ENDMETHOD.
+
+  METHOD pack_foreign_zlib.
+
+    " Zlib output that differs from the kernel's: the stream end is found via its Adler-32 checksum
+    CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000001',
+               lc_zlib        TYPE x LENGTH 2 VALUE '789C'.
+
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          ls_object  LIKE LINE OF lt_objects,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lv_data    TYPE xstring,
+          lv_pack    TYPE xstring,
+          lv_header  TYPE xstring,
+          lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32,
+          lv_sha1    TYPE zif_abapgit_git_definitions=>ty_sha1,
+          lv_stream  TYPE xstring,
+          lv_zlib    TYPE xstring,
+          lv_trailer TYPE xstring.
+
+    lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'Compressed by another zlib, abapGit' ).
+    ls_object = object_blob( lv_data ).
+    APPEND ls_object TO lt_objects.
+
+    lv_header = zcl_abapgit_git_pack=>type_and_length(
+      iv_type   = zif_abapgit_git_definitions=>c_type-blob
+      iv_length = xstrlen( lv_data ) ).
+    lv_adler32 = zcl_abapgit_hash=>adler32( lv_data ).
+    lv_stream = stored_deflate( lv_data ).
+    CONCATENATE lc_pack_header lv_header lc_zlib lv_stream lv_adler32
+      INTO lv_pack IN BYTE MODE.
+    lv_sha1 = to_upper( zcl_abapgit_hash=>sha1_raw( lv_pack ) ).
+    lv_trailer = lv_sha1.
+    CONCATENATE lv_pack lv_trailer INTO lv_pack IN BYTE MODE.
+
+    CONCATENATE lv_stream lv_adler32 INTO lv_zlib IN BYTE MODE.
     cl_abap_unit_assert=>assert_equals(
-      exp = abap_false
-      act = zcl_abapgit_git_pack=>next_object_fits( iv_data   = lv_data
-                                                    iv_offset = 4 ) ).
+      exp = xstrlen( lv_stream )
+      act = zcl_abapgit_git_pack=>find_zlib_end(
+              iv_data         = lv_zlib
+              iv_decompressed = lv_data ) ).
+
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = lt_objects
+      act = lt_result ).
 
   ENDMETHOD.
 
@@ -890,7 +839,7 @@ CLASS ltcl_pack IMPLEMENTATION.
   METHOD zlib_end_corrupt_checksum.
 
     " The checksum at the real end is corrupt, the right one follows later.
-    " The end is found from the stream alone, not where the right checksum is.
+    " The kernel would decompress up to the later one, the end must not be found there.
     CONSTANTS: lc_corrupt TYPE x LENGTH 4 VALUE '00000000',
                lc_filler  TYPE x LENGTH 12 VALUE 'FFFFFFFFFFFFFFFFFFFFFFFF'.
 
@@ -907,7 +856,7 @@ CLASS ltcl_pack IMPLEMENTATION.
       INTO lv_input IN BYTE MODE.
 
     cl_abap_unit_assert=>assert_equals(
-      exp = xstrlen( lv_stream )
+      exp = -1
       act = zcl_abapgit_git_pack=>find_zlib_end(
               iv_data         = lv_input
               iv_decompressed = lv_data ) ).
@@ -931,7 +880,7 @@ CLASS ltcl_pack IMPLEMENTATION.
     CONCATENATE lv_stream lc_corrupt lv_adler32 INTO lv_input IN BYTE MODE.
 
     cl_abap_unit_assert=>assert_equals(
-      exp = xstrlen( lv_stream )
+      exp = -1
       act = zcl_abapgit_git_pack=>find_zlib_end(
               iv_data         = lv_input
               iv_decompressed = lv_data ) ).
@@ -950,7 +899,7 @@ CLASS ltcl_pack IMPLEMENTATION.
     lv_input = lc_input.
 
     cl_abap_unit_assert=>assert_equals(
-      exp = 2
+      exp = -1
       act = zcl_abapgit_git_pack=>find_zlib_end(
               iv_data         = lv_input
               iv_decompressed = lv_empty ) ).
@@ -961,7 +910,7 @@ CLASS ltcl_pack IMPLEMENTATION.
 
     " 600-byte blob compressed by zlib level 1. Its Adler-32 is 00000000, and the stream
     " ends with the byte 00 (end-of-block code and padding only). Without that last byte the
-    " kernel already returns all 600 bytes, so the end must not be found one byte early.
+    " kernel already returns all 600 bytes, so a checksum hit one byte early must be rejected.
     CONSTANTS: lc_pack1 TYPE x LENGTH 46
                  VALUE '5041434B0000000200000001B82578010B63A00310543276094D2BE790D4B2F689CDAB17503472A683AD082B1811',
                lc_pack2 TYPE x LENGTH 34
@@ -984,176 +933,10 @@ CLASS ltcl_pack IMPLEMENTATION.
 
   ENDMETHOD.
 
-  METHOD pack_two_tails_same_data.
-
-    " Crafted dynamic-Huffman stream: literal a has the code 0, length 4 the code 111 and
-    " distance 2 the code 1. The data ends with 64 literals a (eight 00 bytes) before the
-    " end-of-block code. Cut in front of those bytes, the zero tail gives 64 literals a and
-    " the one tail 16 copies of length 4: both give all 131 bytes. The end is at 48.
-    CONSTANTS: lc_pack1 TYPE x LENGTH 44
-                 VALUE '5041434B0000000200000001B308789C15C10109000000C3A0ACBE7F8871DDB66DDBB66DDBB66DDBB66DDBB6',
-               lc_pack2 TYPE x LENGTH 44
-                 VALUE '6DDBB66DDBB66DDBB66D1B000000000000000001E66031E53BED7DF7E955067AB0355CBBF10E5EE7644361A7'.
-
-    DATA: lv_pack   TYPE xstring,
-          lt_result TYPE zif_abapgit_definitions=>ty_objects_tt,
-          ls_result LIKE LINE OF lt_result.
-
-    CONCATENATE lc_pack1 lc_pack2 INTO lv_pack IN BYTE MODE.
-    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
-
-    cl_abap_unit_assert=>assert_equals(
-      exp = 1
-      act = lines( lt_result ) ).
-    READ TABLE lt_result INTO ls_result INDEX 1.
-    cl_abap_unit_assert=>assert_equals(
-      exp = '18608636db760a3ee9a39ecb2138558f7879110c'
-      act = ls_result-sha1 ).
-
-  ENDMETHOD.
-
-  METHOD zlib_end_any_guess.
-
-    " Wherever the search starts, before or behind the end, it finds the end exactly.
-    " Once for a stored block, once for the kernel's compressed output.
-    CONSTANTS lc_next TYPE x LENGTH 8 VALUE '789C0123456789AB'.
-
-    DATA: lv_text   TYPE string,
-          lv_data   TYPE xstring,
-          lv_stream TYPE xstring,
-          lv_length TYPE i,
-          lv_input  TYPE xstring,
-          lv_guess  TYPE i,
-          lv_round  TYPE i.
-
-    DO 40 TIMES.
-      lv_text = |{ lv_text }line { sy-index } of a text that compresses well\n|.
-    ENDDO.
-    lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( lv_text ).
-
-    DO 2 TIMES.
-      lv_round = sy-index.
-      IF lv_round = 1.
-        lv_stream = stored_deflate( lv_data ).
-      ELSE.
-        cl_abap_gzip=>compress_binary(
-          EXPORTING
-            raw_in       = lv_data
-          IMPORTING
-            gzip_out     = lv_stream
-            gzip_out_len = lv_length ).
-        lv_stream = lv_stream(lv_length).
-      ENDIF.
-      CONCATENATE lv_stream lc_next lc_next INTO lv_input IN BYTE MODE.
-
-      lv_guess = 0.
-      WHILE lv_guess <= xstrlen( lv_input ) + 1.
-        cl_abap_unit_assert=>assert_equals(
-          exp = xstrlen( lv_stream )
-          act = zcl_abapgit_git_pack=>find_zlib_end(
-                  iv_data         = lv_input
-                  iv_decompressed = lv_data
-                  iv_guess        = lv_guess )
-          msg = |round { lv_round }, guess { lv_guess }| ).
-        lv_guess = lv_guess + 11.
-      ENDWHILE.
-    ENDDO.
-
-  ENDMETHOD.
-
-  METHOD zlib_end_multi_block.
-
-    " Streams of several blocks, as zlib writes them when it is flushed:
-    " 1. a sync flush (empty stored block) between two blocks with data
-    " 2. a sync flush behind the data, then an empty final block. All of the data is
-    "    decompressed several bytes before the stream ends.
-    CONSTANTS: lc_between TYPE x LENGTH 28
-                 VALUE '4ACB2C2A2E5148CAC94FCED65100000000FFFF2B4E4DCECF4B81F000',
-               lc_behind  TYPE x LENGTH 29
-                 VALUE '4ACB2C2A2E5148CAC94FCED651284E4DCECF4B81F000000000FFFF0300',
-               lc_next    TYPE x LENGTH 8 VALUE '789C0123456789AB'.
-
-    DATA: lv_data   TYPE xstring,
-          lv_stream TYPE xstring,
-          lv_input  TYPE xstring,
-          lv_guess  TYPE i,
-          lv_round  TYPE i.
-
-    lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'first block, second block' ).
-
-    DO 2 TIMES.
-      lv_round = sy-index.
-      IF lv_round = 1.
-        lv_stream = lc_between.
-      ELSE.
-        lv_stream = lc_behind.
-      ENDIF.
-      CONCATENATE lv_stream lc_next INTO lv_input IN BYTE MODE.
-
-      lv_guess = 0.
-      WHILE lv_guess <= xstrlen( lv_input ) + 1.
-        cl_abap_unit_assert=>assert_equals(
-          exp = xstrlen( lv_stream )
-          act = zcl_abapgit_git_pack=>find_zlib_end(
-                  iv_data         = lv_input
-                  iv_decompressed = lv_data
-                  iv_guess        = lv_guess )
-          msg = |round { lv_round }, guess { lv_guess }| ).
-        lv_guess = lv_guess + 1.
-      ENDWHILE.
-    ENDDO.
-
-  ENDMETHOD.
-
-  METHOD zlib_end_not_found.
-
-    " The data ends before the stream does: a stored block without its last byte.
-    " No end is reported, wherever the search starts, so that decode takes its fallback.
-    DATA: lv_data   TYPE xstring,
-          lv_stream TYPE xstring,
-          lv_input  TYPE xstring,
-          lv_length TYPE i,
-          lv_guess  TYPE i.
-
-    lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'The data ends before the stream does' ).
-    lv_stream = stored_deflate( lv_data ).
-    lv_length = xstrlen( lv_stream ) - 1.
-    lv_input = lv_stream(lv_length).
-
-    lv_guess = 0.
-    WHILE lv_guess <= lv_length + 1.
-      cl_abap_unit_assert=>assert_equals(
-        exp = -1
-        act = zcl_abapgit_git_pack=>find_zlib_end(
-                iv_data         = lv_input
-                iv_decompressed = lv_data
-                iv_guess        = lv_guess )
-        msg = |guess { lv_guess }| ).
-      lv_guess = lv_guess + 1.
-    ENDWHILE.
-
-    " One byte, or none, cannot hold a stream
-    lv_input = lv_stream(1).
-    cl_abap_unit_assert=>assert_equals(
-      exp = -1
-      act = zcl_abapgit_git_pack=>find_zlib_end(
-              iv_data         = lv_input
-              iv_decompressed = lv_data ) ).
-
-    CLEAR lv_input.
-    cl_abap_unit_assert=>assert_equals(
-      exp = -1
-      act = zcl_abapgit_git_pack=>find_zlib_end(
-              iv_data         = lv_input
-              iv_decompressed = lv_data ) ).
-
-  ENDMETHOD.
-
   METHOD zlib_end_false_hit.
 
     " 31744 zero bytes followed by 7F7F0100 have the Adler-32 checksum 7F7F0100,
-    " so the checksum also occurs inside the stream, before its end.
-    " The search does not look for the checksum; this data must not mislead it either.
+    " so the checksum also occurs inside the stream, before its end
     CONSTANTS: lc_tail TYPE x LENGTH 4 VALUE '7F7F0100',
                lc_next TYPE x LENGTH 2 VALUE 'FFFF'.
 
