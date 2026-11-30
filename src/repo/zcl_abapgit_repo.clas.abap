@@ -105,6 +105,11 @@ CLASS zcl_abapgit_repo DEFINITION
         !ct_files  TYPE zif_abapgit_git_definitions=>ty_file_signatures_tt
       RAISING
         zcx_abapgit_exception .
+    METHODS get_remote_data_config
+      RETURNING
+        VALUE(ri_config) TYPE REF TO zif_abapgit_data_config
+      RAISING
+        zcx_abapgit_exception .
     METHODS normalize_local_settings
       CHANGING
         !cs_local_settings TYPE zif_abapgit_persistence=>ty_local_settings .
@@ -216,8 +221,7 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
       lt_result        TYPE zif_abapgit_data_deserializer=>ty_results.
 
     " Get remote data config
-    CREATE OBJECT li_config TYPE zcl_abapgit_data_config.
-    li_config->from_json( mt_remote ).
+    li_config = get_remote_data_config( ).
 
     "Deserialize data
     lt_result = zcl_abapgit_data_factory=>get_deserializer( )->deserialize(
@@ -288,6 +292,14 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
                                                       iv_xstr         = <ls_remote>-data ).
       set_dot_apack( ro_dot ).
     ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD get_remote_data_config.
+
+    CREATE OBJECT ri_config TYPE zcl_abapgit_data_config.
+    ri_config->from_json( mt_remote ).
 
   ENDMETHOD.
 
@@ -607,7 +619,7 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
     IF rs_checks-customizing IS INITIAL.
       rs_checks-customizing = zcl_abapgit_data_factory=>get_deserializer( )->deserialize_check(
         ii_repo      = me
-        ii_config    = get_data_config( )
+        ii_config    = get_remote_data_config( )
         it_overwrite = rs_checks-overwrite ).
     ENDIF.
 
