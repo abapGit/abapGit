@@ -88,7 +88,7 @@ CLASS ltcl_strip_deep_data IMPLEMENTATION.
       document = ii_doc ).
     li_renderer->render( ).
 
-    FIND FIRST OCCURRENCE OF REGEX '<[^?]' IN rv_xml MATCH OFFSET lv_offset.
+    FIND FIRST OCCURRENCE OF REGEX '<[^?]' IN rv_xml MATCH OFFSET lv_offset ##REGEX_POSIX.
     IF sy-subrc = 0.
       rv_xml = rv_xml+lv_offset.
     ENDIF.

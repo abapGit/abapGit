@@ -266,7 +266,7 @@ CLASS zcl_abapgit_ecatt_helper IMPLEMENTATION.
 
       IF lv_name = c_text_node.
         lv_value = li_child->get_value( ).
-        FIND REGEX '\S' IN lv_value.
+        FIND REGEX '\S' IN lv_value ##REGEX_POSIX.
         IF sy-subrc <> 0 AND lv_prev_is_text = abap_false AND lv_next_is_text = abap_false.
           li_child->remove_node( ).
           " the removed node is no neighbour of the next one
@@ -276,10 +276,10 @@ CLASS zcl_abapgit_ecatt_helper IMPLEMENTATION.
 
         lv_trimmed = lv_value.
         IF lv_prev_is_text = abap_false.
-          REPLACE REGEX '\A\s+' IN lv_trimmed WITH ''.
+          REPLACE REGEX '\A\s+' IN lv_trimmed WITH '' ##REGEX_POSIX.
         ENDIF.
         IF lv_next_is_text = abap_false.
-          REPLACE REGEX '\s+\z' IN lv_trimmed WITH ''.
+          REPLACE REGEX '\s+\z' IN lv_trimmed WITH '' ##REGEX_POSIX.
         ENDIF.
         IF lv_trimmed <> lv_value.
           li_child->set_value( lv_trimmed ).
