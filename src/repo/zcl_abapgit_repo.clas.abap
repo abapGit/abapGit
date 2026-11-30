@@ -606,8 +606,9 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
     " Customizing details might have already been set in zcl_abapgit_objects=>deserialize_checks().
     IF rs_checks-customizing IS INITIAL.
       rs_checks-customizing = zcl_abapgit_data_factory=>get_deserializer( )->deserialize_check(
-        ii_repo   = me
-        ii_config = get_data_config( ) ).
+        ii_repo      = me
+        ii_config    = get_data_config( )
+        it_overwrite = rs_checks-overwrite ).
     ENDIF.
 
   ENDMETHOD.

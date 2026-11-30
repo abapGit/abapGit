@@ -49,6 +49,12 @@ CLASS zcl_abapgit_data_deserializer DEFINITION
       RETURNING
         VALUE(rv_transport_request) TYPE trkorr.
 
+    METHODS has_customizing_changes
+      IMPORTING
+        !it_overwrite             TYPE zif_abapgit_definitions=>ty_overwrite_tt
+      RETURNING
+        VALUE(rv_has_customizing) TYPE abap_bool.
+
     METHODS is_table_allowed_to_edit
       IMPORTING
         !is_result                TYPE zif_abapgit_data_deserializer=>ty_result
@@ -119,6 +125,22 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
         iv_transport_type    = iv_transport_type
       CHANGING
         cv_transport_request = rv_transport_request ).
+
+  ENDMETHOD.
+
+
+  METHOD has_customizing_changes.
+
+    " Only tables with changed content (listed for overwrite) can require a customizing request
+    DATA ls_overwrite LIKE LINE OF it_overwrite.
+
+    LOOP AT it_overwrite INTO ls_overwrite WHERE obj_type = zif_abapgit_data_config=>c_data_type-tabu.
+      " Table not yet in DDIC (undefined) is treated as customizing
+      IF zcl_abapgit_data_utils=>is_customizing_table( ls_overwrite-obj_name ) <> abap_false.
+        rv_has_customizing = abap_true.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -271,6 +293,7 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
 
     DATA ls_result  LIKE LINE OF it_result.
     DATA li_cts_api TYPE REF TO zif_abapgit_cts_api.
+    DATA lv_changed TYPE abap_bool.
 
     FIELD-SYMBOLS:
       <lt_ins> TYPE ANY TABLE,
@@ -308,7 +331,10 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
       ASSIGN ls_result-deletes->* TO <lt_del>.
       ASSIGN ls_result-updates->* TO <lt_upd>.
 
-      IF is_table_transported( ls_result-name ) = abap_true.
+      " No transport entries without any record changes
+      lv_changed = boolc( lines( <lt_ins> ) > 0 OR lines( <lt_upd> ) > 0 OR lines( <lt_del> ) > 0 ).
+
+      IF lv_changed = abap_true AND is_table_transported( ls_result-name ) = abap_true.
         IF zcl_abapgit_data_utils=>is_customizing_table( ls_result-name ) = abap_true.
           li_cts_api->create_transport_entries(
             iv_transport = is_checks-customizing-transport
@@ -402,8 +428,8 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
 
     lt_configs = ii_config->get_configs( ).
 
-    IF lt_configs IS NOT INITIAL.
-      rs_checks-required     = abap_true.
+    IF lt_configs IS NOT INITIAL AND has_customizing_changes( it_overwrite ) = abap_true.
+      rs_checks-required    = abap_true.
       rs_checks-type-request = zif_abapgit_cts_api=>c_transport_type-cust_request.
       rs_checks-type-task    = zif_abapgit_cts_api=>c_transport_type-cust_task.
       rs_checks-transport = determine_transport_request(
