@@ -236,7 +236,9 @@ CLASS zcl_abapgit_gui_router IMPLEMENTATION.
       lv_package TYPE devclass.
 
     lv_package = iv_package.
-    TRANSLATE lv_package USING '/#'.
+    lv_package = translate( val  = lv_package
+                            from = `/`
+                            to   = `#` ).
     CONCATENATE lv_package '_' sy-datlo '_' sy-timlo '.zip' INTO lv_default.
 
     li_fe_serv = zcl_abapgit_ui_factory=>get_frontend_services( ).
@@ -278,6 +280,9 @@ CLASS zcl_abapgit_gui_router IMPLEMENTATION.
         rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page.
       WHEN zif_abapgit_definitions=>c_action-go_debuginfo.                   " Go debug info
         rs_handled-page  = zcl_abapgit_gui_page_debuginfo=>create( ).
+        rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page.
+      WHEN zif_abapgit_definitions=>c_action-go_statistics.
+        rs_handled-page  = zcl_abapgit_gui_page_stats=>create( ).
         rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page.
       WHEN zif_abapgit_definitions=>c_action-go_settings.                    " Go global settings
         rs_handled-page  = zcl_abapgit_gui_page_sett_glob=>create( ).

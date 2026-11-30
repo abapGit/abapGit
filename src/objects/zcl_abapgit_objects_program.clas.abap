@@ -222,6 +222,7 @@ CLASS zcl_abapgit_objects_program DEFINITION
         !is_progdir TYPE zif_abapgit_sap_report=>ty_progdir
         !it_source  TYPE abaptxt255_tab
         !iv_title   TYPE repti
+        !iv_package TYPE devclass
         !iv_state   TYPE progdir-state DEFAULT c_state-inactive
       RAISING
         zcx_abapgit_exception .
@@ -633,7 +634,8 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
           not_executed           = 3
           not_exists             = 4
           no_modify_permission   = 5
-          popup_canceled         = 6.
+          popup_canceled         = 6
+          OTHERS                 = 7.
       IF sy-subrc <> 0.
         zcx_abapgit_exception=>raise_t100( ).
       ENDIF.
@@ -662,6 +664,7 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
         is_progdir = is_progdir
         it_source  = it_source
         iv_title   = lv_title
+        iv_package = iv_package
         iv_state   = c_state-off ).
     ELSE.
       insert_program(
@@ -706,7 +709,8 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
       update_program(
         is_progdir = is_progdir
         it_source  = it_source
-        iv_title   = lv_title ).
+        iv_title   = lv_title
+        iv_package = iv_package ).
     ELSE.
       insert_program(
         is_progdir = is_progdir
@@ -1384,51 +1388,20 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
       lv_program_name = iv_program.
     ENDIF.
 
-    zcl_abapgit_language=>set_current_language( mv_language ).
-
-    CALL FUNCTION 'RPY_PROGRAM_READ'
-      EXPORTING
-        program_name     = lv_program_name
-        with_includelist = abap_false
-        with_lowercase   = abap_true
-      TABLES
-        source_extended  = lt_source
-        textelements     = lt_tpool
-      EXCEPTIONS
-        cancelled        = 1
-        not_found        = 2
-        permission_error = 3
-        OTHERS           = 4.
-
-    IF sy-subrc = 2.
-      zcl_abapgit_language=>restore_login_language( ).
-      RETURN.
-    ELSEIF sy-subrc <> 0.
-      zcl_abapgit_language=>restore_login_language( ).
-      zcx_abapgit_exception=>raise_t100( ).
-    ENDIF.
-
-    zcl_abapgit_language=>restore_login_language( ).
-
-    " If inactive version exists, then RPY_PROGRAM_READ does not return the active code
     li_report = zcl_abapgit_factory=>get_sap_report( ).
 
-    TRY.
-        " Raises exception if inactive version does not exist
-        ls_progdir = li_report->read_progdir(
-          iv_name  = lv_program_name
-          iv_state = c_state-inactive ).
-
-        " Explicitly request active source code
-        lt_source = li_report->read_report(
-          iv_name  = lv_program_name
-          iv_state = c_state-active ).
-      CATCH zcx_abapgit_exception ##NO_HANDLER.
-    ENDTRY.
+    lt_source = li_report->read_report(
+      iv_name  = lv_program_name
+      iv_state = c_state-active ).
 
     ls_progdir = li_report->read_progdir(
       iv_name  = lv_program_name
       iv_state = c_state-active ).
+
+    lt_tpool = li_report->read_textpool(
+      iv_name     = lv_program_name
+      iv_language = mv_language
+      iv_state    = c_state-active ).
 
     clear_abap_language_version( CHANGING cv_abap_language_version = ls_progdir-uccheck ).
 
@@ -1479,12 +1452,37 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
 
     DATA: ls_vari  TYPE ty_vari,
           ls_varid TYPE varid,
-          lt_varis TYPE ty_varikey_tt.
+          lt_varis TYPE ty_varikey_tt,
+          lt_dynnr TYPE ty_vari_dynnr_tt.
 
     FIELD-SYMBOLS: <ls_varikey> LIKE LINE OF lt_varis,
                    <ls_object>  LIKE LINE OF ls_vari-objects.
 
     lt_varis = get_varis_for_report( iv_program_name ).
+
+    IF lt_varis IS NOT INITIAL.
+      " RS_VARIANT_CONTENTS_255 can trigger message A093 in RSDBRUNT
+      " when the selection screen cannot be loaded or generated.
+      CLEAR lt_dynnr.
+
+      CALL FUNCTION 'RS_ALL_SELECTIONSCREENS'
+        EXPORTING
+          program             = iv_program_name
+        TABLES
+          dynnr               = lt_dynnr
+        EXCEPTIONS
+          type_s              = 1
+          load_sscr_error     = 2
+          no_selectionscreens = 3
+          not_existent        = 4
+          read_header_error   = 5
+          OTHERS              = 6.
+      IF sy-subrc <> 0.
+        zcx_abapgit_exception=>raise(
+          |Cannot serialize variants for report { iv_program_name }: | &&
+          |selection screen check failed ({ sy-msgid } { sy-msgno }, RC { sy-subrc })| ).
+      ENDIF.
+    ENDIF.
 
     LOOP AT lt_varis ASSIGNING <ls_varikey>.
       CLEAR: ls_vari,
@@ -1616,20 +1614,32 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
 
   METHOD update_program.
 
+    DATA lt_act_source TYPE abaptxt255_tab.
+
+    " Get active source before update
+    IF iv_state IS NOT INITIAL.
+      lt_act_source = zcl_abapgit_factory=>get_sap_report( )->read_report( is_progdir-name ).
+    ENDIF.
+
     zcl_abapgit_language=>set_current_language( mv_language ).
 
-    CALL FUNCTION 'RPY_INCLUDE_UPDATE'
+    " There are bugs in RPY_INCLUDE_UPDATE: The workarea isn't updated correctly and there is a
+    " performance issue when updating program index esp. for maintenance function groups.
+    " We therefore use RPY_PROGRAM_UPDATE which does not have these problems.
+    CALL FUNCTION 'RPY_PROGRAM_UPDATE'
       EXPORTING
-        include_name     = is_progdir-name
-        title_string     = iv_title
-        save_inactive    = iv_state
+        development_class = iv_package
+        program_name      = is_progdir-name
+        program_type      = is_progdir-subc
+        title_string      = iv_title
+        save_inactive     = iv_state
       TABLES
-        source_extended  = it_source
+        source_extended   = it_source
       EXCEPTIONS
-        not_found        = 1
-        cancelled        = 2
-        permission_error = 3
-        OTHERS           = 4.
+        cancelled         = 1
+        permission_error  = 2
+        not_found         = 3
+        OTHERS            = 4.
 
     IF sy-subrc <> 0.
       zcl_abapgit_language=>restore_login_language( ).
@@ -1649,6 +1659,15 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
     ENDIF.
 
     zcl_abapgit_language=>restore_login_language( ).
+
+    " Restore active source which was overwritten by RPY_PROGRAM_UPDATE
+    IF iv_state IS NOT INITIAL.
+      zcl_abapgit_factory=>get_sap_report( )->insert_report(
+        iv_name    = is_progdir-name
+        it_source  = lt_act_source
+        iv_package = iv_package
+        iv_state   = c_state-active ).
+    ENDIF.
 
   ENDMETHOD.
 ENDCLASS.
