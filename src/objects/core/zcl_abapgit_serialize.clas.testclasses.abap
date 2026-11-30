@@ -430,6 +430,7 @@ CLASS ltcl_determine_max_processes DEFINITION FOR TESTING DURATION SHORT RISK LE
       det_max_proc_none_available FOR TESTING RAISING zcx_abapgit_exception,
       det_max_proc_amdahls_law FOR TESTING RAISING zcx_abapgit_exception,
       determine_max_processes_no_pp FOR TESTING RAISING zcx_abapgit_exception,
+      det_max_proc_no_pp_cached FOR TESTING RAISING zcx_abapgit_exception,
       determine_max_processes_merged FOR TESTING RAISING zcx_abapgit_exception,
       determine_max_proc_exit_lower FOR TESTING RAISING zcx_abapgit_exception,
       determine_max_proc_exit_higher FOR TESTING RAISING zcx_abapgit_exception,
@@ -558,6 +559,21 @@ CLASS ltcl_determine_max_processes IMPLEMENTATION.
 
     when_determine_max_processes( ).
 
+    then_we_shd_have_n_processes( 1 ).
+
+  ENDMETHOD.
+
+  METHOD det_max_proc_no_pp_cached.
+
+    given_parallel_proc_disabled( abap_false ).
+    given_is_merged( abap_false ).
+    given_free_work_processes( 10 ).
+    given_available_sessions( 10 ).
+    when_determine_max_processes( ).
+    then_we_shd_have_n_processes( 9 ).
+
+    given_parallel_proc_disabled( abap_true ).
+    when_determine_max_processes( ).
     then_we_shd_have_n_processes( 1 ).
 
   ENDMETHOD.
@@ -968,13 +984,13 @@ CLASS ltcl_determine_batch_size IMPLEMENTATION.
   METHOD small_repo.
     assert_batch_size( iv_count     = 30
                        iv_processes = 9
-                       iv_exp       = 1 ).
+                       iv_exp       = 4 ).
   ENDMETHOD.
 
   METHOD several_tasks_per_process.
     assert_batch_size( iv_count     = 100
                        iv_processes = 3
-                       iv_exp       = 9 ).
+                       iv_exp       = 16 ).
   ENDMETHOD.
 
   METHOD capped.
@@ -986,7 +1002,7 @@ CLASS ltcl_determine_batch_size IMPLEMENTATION.
   METHOD no_processes.
     assert_batch_size( iv_count     = 5
                        iv_processes = 0
-                       iv_exp       = 2 ).
+                       iv_exp       = 4 ).
   ENDMETHOD.
 
   METHOD assert_batch_size.
@@ -1153,7 +1169,13 @@ CLASS ltd_batch_serializer IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD determine_batch_size.
-    rv_size = mv_batch_size.
+    IF mv_batch_size > 0.
+      rv_size = mv_batch_size.
+    ELSE.
+      rv_size = super->determine_batch_size(
+        iv_count     = iv_count
+        iv_processes = iv_processes ).
+    ENDIF.
   ENDMETHOD.
 
   METHOD filter_unsupported_objects.
@@ -1252,6 +1274,7 @@ CLASS ltcl_serialize_batch_tasks DEFINITION FOR TESTING DURATION SHORT RISK LEVE
         RETURNING
           VALUE(rt_tadir) TYPE zif_abapgit_definitions=>ty_tadir_tt,
       two_objects_one_task FOR TESTING RAISING zcx_abapgit_exception,
+      batches_shrink_toward_tail FOR TESTING RAISING zcx_abapgit_exception,
       failed_tasks_retried_singly FOR TESTING RAISING zcx_abapgit_exception,
       failed_retries_logged FOR TESTING RAISING zcx_abapgit_exception,
       stalled_tasks_raise FOR TESTING,
@@ -1324,30 +1347,56 @@ CLASS ltcl_serialize_batch_tasks IMPLEMENTATION.
 
   ENDMETHOD.
 
+  METHOD batches_shrink_toward_tail.
+
+    DATA: lt_files TYPE zif_abapgit_definitions=>ty_files_item_tt,
+          lt_first TYPE zcl_abapgit_serialize=>ty_parallel_objects,
+          lt_last  TYPE zcl_abapgit_serialize=>ty_parallel_objects.
+
+    mo_cut->mv_batch_size = 0.
+
+    lt_files = mo_cut->serialize(
+      it_tadir = given_programs( 60 )
+      ii_log   = mi_log ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_files )
+      exp = 60 ).
+    READ TABLE mo_cut->mt_dispatched INTO lt_first INDEX 1.
+    READ TABLE mo_cut->mt_dispatched INTO lt_last INDEX lines( mo_cut->mt_dispatched ).
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_first )
+      exp = 15 ).
+    cl_abap_unit_assert=>assert_equals(
+      act = boolc( lines( lt_last ) <= 4 )
+      exp = abap_true ).
+
+  ENDMETHOD.
+
   METHOD failed_tasks_retried_singly.
 
     DATA: lt_files   TYPE zif_abapgit_definitions=>ty_files_item_tt,
           lt_objects TYPE zcl_abapgit_serialize=>ty_parallel_objects.
 
-    " Two tasks of two objects on two processes: the first task fails while the main loop waits
-    " for a free process, the second only in the final wait, after the main loop has ended
+    " Three tasks of two objects on two processes: the first task fails while the main loop waits
+    " for a free process before dispatching the third, the rest fail in the final wait
     mo_cut->mv_fail_multi = abap_true.
 
     lt_files = mo_cut->serialize(
-      it_tadir = given_programs( 4 )
+      it_tadir = given_programs( 6 )
       ii_log   = mi_log ).
 
     cl_abap_unit_assert=>assert_equals(
       act = lines( mo_cut->mt_dispatched )
-      exp = 6 ).
-    LOOP AT mo_cut->mt_dispatched INTO lt_objects FROM 3.
+      exp = 9 ).
+    LOOP AT mo_cut->mt_dispatched INTO lt_objects FROM 4.
       cl_abap_unit_assert=>assert_equals(
         act = lines( lt_objects )
         exp = 1 ).
     ENDLOOP.
     cl_abap_unit_assert=>assert_equals(
       act = lines( lt_files )
-      exp = 4 ).
+      exp = 6 ).
     cl_abap_unit_assert=>assert_equals(
       act = mi_log->count( )
       exp = 0 ).

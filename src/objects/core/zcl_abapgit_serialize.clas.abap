@@ -74,6 +74,7 @@ CLASS zcl_abapgit_serialize DEFINITION
       END OF ty_task,
       ty_tasks TYPE HASHED TABLE OF ty_task WITH UNIQUE KEY task.
 
+    CONSTANTS c_min_batch_size TYPE i VALUE 4.
     CONSTANTS c_max_batch_size TYPE i VALUE 20.
     " Batch mode gives up when no task finishes for this long per object of the largest outstanding task
     CONSTANTS c_wait_seconds TYPE i VALUE 120.
@@ -405,11 +406,14 @@ CLASS zcl_abapgit_serialize IMPLEMENTATION.
 
   METHOD determine_batch_size.
 
-    " About four tasks per process keep the processes evenly loaded when objects differ in size
+    " Keep batches up to c_max_batch_size while plenty of objects remain, then shrink toward the
+    " tail so processes finish close together without spawning tiny single-object tasks
     rv_size = iv_count DIV ( nmax( val1 = iv_processes
-                                   val2 = 1 ) * 4 ) + 1.
+                                   val2 = 1 ) * 2 ).
     IF rv_size > c_max_batch_size.
       rv_size = c_max_batch_size.
+    ELSEIF rv_size < c_min_batch_size.
+      rv_size = c_min_batch_size.
     ENDIF.
 
   ENDMETHOD.
@@ -419,12 +423,12 @@ CLASS zcl_abapgit_serialize IMPLEMENTATION.
     DATA: li_exit TYPE REF TO zif_abapgit_exit.
     DATA lv_available_sessions TYPE i.
 
-    IF iv_force_sequential = abap_true.
+    IF iv_force_sequential = abap_true OR is_parallelization_possible( ) = abap_false.
       rv_processes = 1.
       RETURN.
     ENDIF.
 
-    IF gv_max_processes IS INITIAL AND is_parallelization_possible( ) = abap_true.
+    IF gv_max_processes IS INITIAL.
 
       gv_max_processes = zcl_abapgit_factory=>get_environment( )->init_parallel_processing( mv_group ).
 
@@ -1115,11 +1119,13 @@ CLASS zcl_abapgit_serialize IMPLEMENTATION.
           li_progress->show(
             iv_current = lv_index
             iv_text    = |Serialize { <ls_tadir>-obj_name }, { lv_max } threads| ).
+          wait_for_batches( 1 ).
           run_batch(
             it_objects = lt_batch
             iv_task    = |{ lv_index }| ).
           CLEAR lt_batch.
-          wait_for_batches( 1 ).
+          lv_batch_size = determine_batch_size( iv_count     = lv_count - lv_index
+                                                iv_processes = lv_max ).
         ENDIF.
       ELSE.
         li_progress->show(
