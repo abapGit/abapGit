@@ -429,7 +429,7 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
     lt_configs = ii_config->get_configs( ).
 
     IF lt_configs IS NOT INITIAL AND has_customizing_changes( it_overwrite ) = abap_true.
-      rs_checks-required    = abap_true.
+      rs_checks-required     = abap_true.
       rs_checks-type-request = zif_abapgit_cts_api=>c_transport_type-cust_request.
       rs_checks-type-task    = zif_abapgit_cts_api=>c_transport_type-cust_task.
       rs_checks-transport = determine_transport_request(
