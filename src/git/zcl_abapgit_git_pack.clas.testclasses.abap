@@ -300,7 +300,16 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
         RAISING   zcx_abapgit_exception,
       stored_deflate
         IMPORTING iv_data          TYPE xstring
-        RETURNING VALUE(rv_stream) TYPE xstring.
+        RETURNING VALUE(rv_stream) TYPE xstring,
+      append_stored_blob
+        IMPORTING iv_data    TYPE xstring
+                  iv_zlib    TYPE xsequence DEFAULT '789C'
+        CHANGING  cv_pack    TYPE xstring
+                  ct_objects TYPE zif_abapgit_definitions=>ty_objects_tt
+        RAISING   zcx_abapgit_exception,
+      finalize_pack
+        CHANGING cv_pack TYPE xstring
+        RAISING  zcx_abapgit_exception.
 
 ENDCLASS.
 
@@ -342,43 +351,60 @@ CLASS ltcl_pack IMPLEMENTATION.
 
   ENDMETHOD.
 
+  METHOD append_stored_blob.
+
+    DATA: ls_object  LIKE LINE OF ct_objects,
+          lv_header  TYPE xstring,
+          lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32,
+          lv_stream  TYPE xstring.
+
+    ls_object = object_blob( iv_data ).
+    ls_object-index = lines( ct_objects ) + 1.
+    APPEND ls_object TO ct_objects.
+
+    lv_header = zcl_abapgit_git_pack=>type_and_length(
+      iv_type   = zif_abapgit_git_definitions=>c_type-blob
+      iv_length = xstrlen( iv_data ) ).
+    lv_adler32 = zcl_abapgit_hash=>adler32( iv_data ).
+    lv_stream = stored_deflate( iv_data ).
+    CONCATENATE cv_pack lv_header iv_zlib lv_stream lv_adler32 INTO cv_pack IN BYTE MODE.
+
+  ENDMETHOD.
+
+  METHOD finalize_pack.
+
+    DATA: lv_sha1    TYPE zif_abapgit_git_definitions=>ty_sha1,
+          lv_trailer TYPE xstring.
+
+    lv_sha1 = to_upper( zcl_abapgit_hash=>sha1_raw( cv_pack ) ).
+    lv_trailer = lv_sha1.
+    CONCATENATE cv_pack lv_trailer INTO cv_pack IN BYTE MODE.
+
+  ENDMETHOD.
+
   METHOD pack_foreign_zlib_two.
 
     " Two objects in foreign zlib: the end of the first one is checked against the next object
-    CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
-               lc_zlib        TYPE x LENGTH 2 VALUE '789C'.
+    CONSTANTS lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000002'.
 
     DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
-          ls_object  LIKE LINE OF lt_objects,
           lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
           lv_data    TYPE xstring,
-          lv_pack    TYPE xstring,
-          lv_header  TYPE xstring,
-          lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32,
-          lv_sha1    TYPE zif_abapgit_git_definitions=>ty_sha1,
-          lv_stream  TYPE xstring,
-          lv_trailer TYPE xstring.
+          lv_pack    TYPE xstring.
 
     lv_pack = lc_pack_header.
 
     DO 2 TIMES.
       lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( |Object { sy-index } in another zlib, abapGit| ).
-      ls_object = object_blob( lv_data ).
-      ls_object-index = sy-index.
-      APPEND ls_object TO lt_objects.
-
-      lv_header = zcl_abapgit_git_pack=>type_and_length(
-        iv_type   = zif_abapgit_git_definitions=>c_type-blob
-        iv_length = xstrlen( lv_data ) ).
-      lv_adler32 = zcl_abapgit_hash=>adler32( lv_data ).
-      lv_stream = stored_deflate( lv_data ).
-      CONCATENATE lv_pack lv_header lc_zlib lv_stream lv_adler32 INTO lv_pack IN BYTE MODE.
+      append_stored_blob(
+        EXPORTING
+          iv_data    = lv_data
+        CHANGING
+          cv_pack    = lv_pack
+          ct_objects = lt_objects ).
     ENDDO.
 
-    lv_sha1 = to_upper( zcl_abapgit_hash=>sha1_raw( lv_pack ) ).
-    lv_trailer = lv_sha1.
-    CONCATENATE lv_pack lv_trailer INTO lv_pack IN BYTE MODE.
-
+    finalize_pack( CHANGING cv_pack = lv_pack ).
     lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
 
     cl_abap_unit_assert=>assert_equals(
@@ -392,52 +418,32 @@ CLASS ltcl_pack IMPLEMENTATION.
     " Stored DEFLATE blob whose raw bytes literally contain valid-looking object headers
     " followed by 789C and 7801. The header scan must skip these false hits inside the stream.
     CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
-               lc_zlib        TYPE x LENGTH 2  VALUE '789C',
                lc_decoy       TYPE x LENGTH 16 VALUE '0102030435789C0001020304B5017801'.
 
     DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
-          ls_object  LIKE LINE OF lt_objects,
           lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
           lv_data    TYPE xstring,
-          lv_pack    TYPE xstring,
-          lv_header  TYPE xstring,
-          lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32,
-          lv_sha1    TYPE zif_abapgit_git_definitions=>ty_sha1,
-          lv_stream  TYPE xstring,
-          lv_trailer TYPE xstring.
+          lv_pack    TYPE xstring.
 
     lv_pack = lc_pack_header.
 
-    " Object 1: payload containing embedded decoy headers + 789C / 7801
     CONCATENATE lc_decoy lc_decoy INTO lv_data IN BYTE MODE.
-    ls_object = object_blob( lv_data ).
-    ls_object-index = 1.
-    APPEND ls_object TO lt_objects.
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_data
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
 
-    lv_header = zcl_abapgit_git_pack=>type_and_length(
-      iv_type   = zif_abapgit_git_definitions=>c_type-blob
-      iv_length = xstrlen( lv_data ) ).
-    lv_adler32 = zcl_abapgit_hash=>adler32( lv_data ).
-    lv_stream = stored_deflate( lv_data ).
-    CONCATENATE lv_pack lv_header lc_zlib lv_stream lv_adler32 INTO lv_pack IN BYTE MODE.
-
-    " Object 2: normal blob following it
     lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'Second object after decoy headers' ).
-    ls_object = object_blob( lv_data ).
-    ls_object-index = 2.
-    APPEND ls_object TO lt_objects.
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_data
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
 
-    lv_header = zcl_abapgit_git_pack=>type_and_length(
-      iv_type   = zif_abapgit_git_definitions=>c_type-blob
-      iv_length = xstrlen( lv_data ) ).
-    lv_adler32 = zcl_abapgit_hash=>adler32( lv_data ).
-    lv_stream = stored_deflate( lv_data ).
-    CONCATENATE lv_pack lv_header lc_zlib lv_stream lv_adler32 INTO lv_pack IN BYTE MODE.
-
-    lv_sha1 = to_upper( zcl_abapgit_hash=>sha1_raw( lv_pack ) ).
-    lv_trailer = lv_sha1.
-    CONCATENATE lv_pack lv_trailer INTO lv_pack IN BYTE MODE.
-
+    finalize_pack( CHANGING cv_pack = lv_pack ).
     lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
 
     cl_abap_unit_assert=>assert_equals(
@@ -448,49 +454,37 @@ CLASS ltcl_pack IMPLEMENTATION.
 
   METHOD pack_mixed_zlib_headers.
 
-    " Three objects alternating 7801 and 789C zlib headers: find_next_zlib_header must find
+    " Three objects alternating 7801 and 789C zlib headers: the header scan must find
     " 7801 before a later 789C and vice versa.
     CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000003',
                lc_zlib_9c     TYPE x LENGTH 2  VALUE '789C',
                lc_zlib_01     TYPE x LENGTH 2  VALUE '7801'.
 
     DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
-          ls_object  LIKE LINE OF lt_objects,
           lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
           lv_data    TYPE xstring,
           lv_pack    TYPE xstring,
-          lv_header  TYPE xstring,
-          lv_zlib    TYPE x LENGTH 2,
-          lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32,
-          lv_sha1    TYPE zif_abapgit_git_definitions=>ty_sha1,
-          lv_stream  TYPE xstring,
-          lv_trailer TYPE xstring.
+          lv_zlib    TYPE x LENGTH 2.
 
     lv_pack = lc_pack_header.
 
     DO 3 TIMES.
       lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( |Mixed zlib header object { sy-index }| ).
-      ls_object = object_blob( lv_data ).
-      ls_object-index = sy-index.
-      APPEND ls_object TO lt_objects.
-
-      lv_header = zcl_abapgit_git_pack=>type_and_length(
-        iv_type   = zif_abapgit_git_definitions=>c_type-blob
-        iv_length = xstrlen( lv_data ) ).
-      lv_adler32 = zcl_abapgit_hash=>adler32( lv_data ).
-      lv_stream = stored_deflate( lv_data ).
       IF sy-index = 2.
         lv_zlib = lc_zlib_01.
       ELSE.
         lv_zlib = lc_zlib_9c.
       ENDIF.
-      CONCATENATE lv_pack lv_header lv_zlib lv_stream lv_adler32 INTO lv_pack IN BYTE MODE.
+      append_stored_blob(
+        EXPORTING
+          iv_data    = lv_data
+          iv_zlib    = lv_zlib
+        CHANGING
+          cv_pack    = lv_pack
+          ct_objects = lt_objects ).
     ENDDO.
 
-    lv_sha1 = to_upper( zcl_abapgit_hash=>sha1_raw( lv_pack ) ).
-    lv_trailer = lv_sha1.
-    CONCATENATE lv_pack lv_trailer INTO lv_pack IN BYTE MODE.
-
+    finalize_pack( CHANGING cv_pack = lv_pack ).
     lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
 
     cl_abap_unit_assert=>assert_equals(
@@ -510,7 +504,8 @@ CLASS ltcl_pack IMPLEMENTATION.
                lc_ref_hdr     TYPE x LENGTH 1  VALUE '75',
                lc_tail_pad    TYPE x LENGTH 24 VALUE '000000000000000000000000000000000000000000000000'.
 
-    DATA: lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
           ls_result  LIKE LINE OF lt_result,
           lv_base    TYPE xstring,
           lv_base_x  TYPE x LENGTH 20,
@@ -521,7 +516,6 @@ CLASS ltcl_pack IMPLEMENTATION.
           lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32,
           lv_sha1    TYPE zif_abapgit_git_definitions=>ty_sha1,
           lv_stream  TYPE xstring,
-          lv_trailer TYPE xstring,
           lv_buf     TYPE xstring,
           lv_out     TYPE xstring,
           lv_head    TYPE zif_abapgit_git_definitions=>ty_adler32,
@@ -560,13 +554,12 @@ CLASS ltcl_pack IMPLEMENTATION.
     " 2. Full pack decode with a REF_DELTA object
     CONCATENATE lc_delta_ins lv_target INTO lv_delta IN BYTE MODE.
     lv_pack = lc_pack_header.
-
-    lv_header = zcl_abapgit_git_pack=>type_and_length(
-      iv_type   = zif_abapgit_git_definitions=>c_type-blob
-      iv_length = xstrlen( lv_base ) ).
-    lv_adler32 = zcl_abapgit_hash=>adler32( lv_base ).
-    lv_stream = stored_deflate( lv_base ).
-    CONCATENATE lv_pack lv_header lc_zlib lv_stream lv_adler32 INTO lv_pack IN BYTE MODE.
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_base
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
 
     lv_header = zcl_abapgit_git_pack=>type_and_length(
       iv_type   = zif_abapgit_git_definitions=>c_type-ref_d
@@ -575,10 +568,7 @@ CLASS ltcl_pack IMPLEMENTATION.
     lv_stream = stored_deflate( lv_delta ).
     CONCATENATE lv_pack lv_header lv_base_x lc_zlib lv_stream lv_adler32 INTO lv_pack IN BYTE MODE.
 
-    lv_sha1 = to_upper( zcl_abapgit_hash=>sha1_raw( lv_pack ) ).
-    lv_trailer = lv_sha1.
-    CONCATENATE lv_pack lv_trailer INTO lv_pack IN BYTE MODE.
-
+    finalize_pack( CHANGING cv_pack = lv_pack ).
     lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
 
     cl_abap_unit_assert=>assert_equals(
