@@ -586,6 +586,8 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
     DATA: lt_requirements TYPE zif_abapgit_dot_abapgit=>ty_requirement_tt,
           lt_dependencies TYPE zif_abapgit_apack_definitions=>ty_dependencies.
 
+    zcl_abapgit_exit=>get_instance( )->validate_before_pull( me ).
+
     find_remote_dot_abapgit( ).
     find_remote_dot_apack( ).
 
@@ -662,7 +664,7 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
     DATA lo_serialize TYPE REF TO zcl_abapgit_serialize.
 
     " Serialization happened before and no refresh request
-    IF lines( mt_local ) > 0 AND mv_request_local_refresh = abap_false.
+    IF lines( mt_local ) > 0 AND mv_request_local_refresh = abap_false AND iv_force = abap_false.
       rt_files = mt_local.
       RETURN.
     ENDIF.

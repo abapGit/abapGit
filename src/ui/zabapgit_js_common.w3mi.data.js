@@ -209,6 +209,12 @@ function getSapeventPrefix() {
  * Common functions
  **********************************************************/
 
+// Show a filter or menu icon as on (blue) or off (grey)
+function setIconActive(icon, isActive) {
+  icon.classList.remove(isActive ? "grey" : "blue");
+  icon.classList.add(isActive ? "blue" : "grey");
+}
+
 // Output text to the debug div
 function debugOutput(text, dstID) {
   var stdout    = document.getElementById(dstID || "debug-output");
@@ -820,8 +826,7 @@ function RepoOverViewHelper(opts) {
   this.isOnlyFavoritesDisplayed = false;
   this.detailCssClass           = findStyleSheetByName(".repo-overview .ro-detail");
 
-  var icon = document.getElementById("icon-filter-detail");
-  this.toggleFilterIcon(icon, this.isDetailsDisplayed);
+  setIconActive(document.getElementById("icon-filter-detail"), this.isDetailsDisplayed);
   this.registerRowSelection();
   this.registerKeyboardShortcuts();
 }
@@ -1045,18 +1050,7 @@ RepoOverViewHelper.prototype.toggleItemsDetail = function(forceDisplay) {
 
     this.detailCssClass.style.display = this.isDetailsDisplayed ? "" : "none";
 
-    var icon = document.getElementById("icon-filter-detail");
-    this.toggleFilterIcon(icon, this.isDetailsDisplayed);
-  }
-};
-
-RepoOverViewHelper.prototype.toggleFilterIcon = function(icon, isEnabled) {
-  if (isEnabled) {
-    icon.classList.remove("grey");
-    icon.classList.add("blue");
-  } else {
-    icon.classList.remove("blue");
-    icon.classList.add("grey");
+    setIconActive(document.getElementById("icon-filter-detail"), this.isDetailsDisplayed);
   }
 };
 
@@ -1517,7 +1511,7 @@ CheckListWrapper.prototype.onClick = function(e) {
   var nodeA    = target;
   var nodeLi   = target.parentNode;
   var nodeIcon = target.children[0];
-  if (!nodeIcon.classList.contains("icon")) return;
+  if (!nodeIcon || !nodeIcon.classList.contains("icon")) return;
 
   // Node updates
   var option   = nodeA.innerText;
@@ -1528,15 +1522,8 @@ CheckListWrapper.prototype.onClick = function(e) {
   e.preventDefault();
   var newState = oldState !== "X";
 
-  if (newState) {
-    nodeIcon.classList.remove("grey");
-    nodeIcon.classList.add("blue");
-    nodeLi.setAttribute("data-check", "X");
-  } else {
-    nodeIcon.classList.remove("blue");
-    nodeIcon.classList.add("grey");
-    nodeLi.setAttribute("data-check", "");
-  }
+  setIconActive(nodeIcon, newState);
+  nodeLi.setAttribute("data-check", newState ? "X" : "");
 
   // Action callback, special handling for "Only My Changes"
   if (option === "Only my changes") {
@@ -1598,10 +1585,8 @@ DiffHelper.prototype.onFilter = function(attr, target, state) {
 DiffHelper.prototype.onFilterOnlyMyChanges = function(username, state) {
   this.applyOnlyMyChangesFilter(username, state);
   // apply logic on Changed By list items
-  var changedByListItems = Array.prototype.slice.call(document.querySelectorAll("[data-aux*=changed-by]"));
-
-  changedByListItems
-    .map(function(item) {
+  document.querySelectorAll("[data-aux*=changed-by]")
+    .forEach(function(item) {
       var nodeIcon = item.children[0].children[0];
 
       if (state === true && item.innerText !== username) {
@@ -1614,8 +1599,7 @@ DiffHelper.prototype.onFilterOnlyMyChanges = function(username, state) {
         item.setAttribute("data-check", "X");
 
         if (nodeIcon) {
-          nodeIcon.classList.remove("grey");
-          nodeIcon.classList.add("blue");
+          setIconActive(nodeIcon, true);
         }
       }
     });

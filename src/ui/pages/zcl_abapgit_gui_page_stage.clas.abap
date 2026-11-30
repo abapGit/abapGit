@@ -95,9 +95,6 @@ CLASS zcl_abapgit_gui_page_stage DEFINITION
         VALUE(ri_page) TYPE REF TO zif_abapgit_gui_renderable
       RAISING
         zcx_abapgit_exception .
-    METHODS render_main_language_warning
-      RETURNING
-        VALUE(ri_html) TYPE REF TO zif_abapgit_html .
     METHODS count_default_files_to_commit
       RETURNING
         VALUE(rv_count) TYPE i .
@@ -383,6 +380,7 @@ CLASS zcl_abapgit_gui_page_stage IMPLEMENTATION.
       lv_changed_by = zcl_abapgit_stage_changed_by=>get_name(
         it_changed_by = lt_changed_by
         is_item       = <ls_local>-item
+        iv_path       = <ls_local>-file-path
         iv_filename   = <ls_local>-file-filename ).
 
       READ TABLE lt_transports INTO ls_transport WITH KEY
@@ -447,6 +445,7 @@ CLASS zcl_abapgit_gui_page_stage IMPLEMENTATION.
           lv_changed_by = zcl_abapgit_stage_changed_by=>get_name(
             it_changed_by = lt_changed_by
             is_item       = ls_item_remote
+            iv_path       = <ls_remote>-path
             iv_filename   = <ls_remote>-filename ).
         CATCH zcx_abapgit_exception.
           CLEAR: ls_transport, lv_changed_by.
@@ -468,23 +467,6 @@ CLASS zcl_abapgit_gui_page_stage IMPLEMENTATION.
     ENDLOOP.
 
     ri_html->add( '</table>' ).
-
-  ENDMETHOD.
-
-
-  METHOD render_main_language_warning.
-
-    DATA lv_main_language TYPE spras.
-
-    CREATE OBJECT ri_html TYPE zcl_abapgit_html.
-
-    lv_main_language = mi_repo->get_dot_abapgit( )->get_main_language( ).
-
-    IF lv_main_language <> sy-langu.
-      ri_html->add( zcl_abapgit_gui_chunk_lib=>render_warning_banner(
-                        |Caution: Main language of the repo is '{ lv_main_language }', |
-                     && |but you're logged on in '{ sy-langu }'| ) ).
-    ENDIF.
 
   ENDMETHOD.
 
@@ -764,7 +746,8 @@ CLASS zcl_abapgit_gui_page_stage IMPLEMENTATION.
       iv_show_commit        = abap_false
       iv_interactive_branch = abap_true
       iv_sci_result         = mv_sci_result ) ).
-    ri_html->add( render_main_language_warning( ) ).
+    ri_html->add( zcl_abapgit_gui_chunk_lib=>render_main_language_warning(
+      mi_repo->get_dot_abapgit( )->get_main_language( ) ) ).
 
     ri_html->add( '<div class="stage-container">' ).
     ri_html->add( render_actions( ) ).

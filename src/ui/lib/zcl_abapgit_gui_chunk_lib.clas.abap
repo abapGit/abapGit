@@ -86,6 +86,11 @@ CLASS zcl_abapgit_gui_chunk_lib DEFINITION
         !iv_text       TYPE string
       RETURNING
         VALUE(ri_html) TYPE REF TO zif_abapgit_html .
+    CLASS-METHODS render_main_language_warning
+      IMPORTING
+        !iv_main_language TYPE spras
+      RETURNING
+        VALUE(ri_html)    TYPE REF TO zif_abapgit_html .
     CLASS-METHODS render_infopanel
       IMPORTING
         !iv_div_id     TYPE string
@@ -149,6 +154,7 @@ CLASS zcl_abapgit_gui_chunk_lib DEFINITION
         !iv_obj_name    TYPE zif_abapgit_definitions=>ty_repo_item-obj_name OPTIONAL
         !iv_interactive TYPE abap_bool DEFAULT abap_true
         !iv_icon_only   TYPE abap_bool DEFAULT abap_false
+        !iv_description TYPE string OPTIONAL
       RETURNING
         VALUE(ri_html)  TYPE REF TO zif_abapgit_html
       RAISING
@@ -727,6 +733,26 @@ CLASS zcl_abapgit_gui_chunk_lib IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD render_main_language_warning.
+
+    DATA lv_main_language TYPE string.
+    DATA lv_logon_language TYPE string.
+
+    CREATE OBJECT ri_html TYPE zcl_abapgit_html.
+
+    IF iv_main_language <> sy-langu.
+      lv_main_language = |{ zcl_abapgit_convert_language=>sap1_to_text( iv_main_language ) } |
+        && |({ zcl_abapgit_convert_language=>conversion_exit_isola_output( iv_main_language ) })|.
+      lv_logon_language = |{ zcl_abapgit_convert_language=>sap1_to_text( sy-langu ) } |
+        && |({ zcl_abapgit_convert_language=>conversion_exit_isola_output( sy-langu ) })|.
+      ri_html->add( render_warning_banner(
+        |Caution: Main language of the repo is { lv_main_language }, |
+        && |but you're logged on in { lv_logon_language }| ) ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD render_news.
 
     DATA: lv_text TYPE string,
@@ -1271,7 +1297,11 @@ CLASS zcl_abapgit_gui_chunk_lib IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    lv_title = zcl_abapgit_factory=>get_cts_api( )->read_description( iv_transport ).
+    IF iv_description IS SUPPLIED.
+      lv_title = iv_description.
+    ELSE.
+      lv_title = zcl_abapgit_factory=>get_cts_api( )->read_description( iv_transport ).
+    ENDIF.
 
     lv_jump = |{ zif_abapgit_definitions=>c_action-jump_transport }?transport={ iv_transport }|.
 
