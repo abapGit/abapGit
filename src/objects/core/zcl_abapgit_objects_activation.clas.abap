@@ -5,7 +5,10 @@ CLASS zcl_abapgit_objects_activation DEFINITION
   PUBLIC SECTION.
 
     TYPES:
-      ty_ddls TYPE STANDARD TABLE OF sobj_name WITH DEFAULT KEY .
+      BEGIN OF ty_ddl,
+        ddlname TYPE c LENGTH 40,
+      END OF ty_ddl,
+      ty_ddls TYPE STANDARD TABLE OF ty_ddl WITH DEFAULT KEY.
 
     CLASS-METHODS add
       IMPORTING
@@ -364,6 +367,7 @@ CLASS zcl_abapgit_objects_activation IMPLEMENTATION.
 * class CL_WB_ACTIVATION_WORK_AREA
 
     FIELD-SYMBOLS: <ls_object>  TYPE dwinactiv,
+                   <ls_ddls>    LIKE LINE OF gt_ddls,
                    <ls_classes> LIKE LINE OF gt_classes.
 
     IF ( iv_type = 'CLAS' OR iv_type = 'INTF' ) AND iv_force_clif = abap_false.
@@ -379,7 +383,8 @@ CLASS zcl_abapgit_objects_activation IMPLEMENTATION.
 
     " Mass activation does not write the DDLS where-used index (DDLS_RIS_INDEX)
     IF iv_type = 'DDLS'.
-      APPEND iv_name TO gt_ddls.
+      APPEND INITIAL LINE TO gt_ddls ASSIGNING <ls_ddls>.
+      <ls_ddls>-ddlname = iv_name.
     ENDIF.
 
   ENDMETHOD.
@@ -664,41 +669,16 @@ CLASS zcl_abapgit_objects_activation IMPLEMENTATION.
     " Same call as the after-import program SAPRSEUT (form handle_index_for_ddl_sources).
     " Handles created, changed and deleted DDLS.
     " Dynamic, since the DDLS RIS index does not exist on every release.
-    DATA: lt_ddls  TYPE ty_ddls,
-          lr_names TYPE REF TO data,
-          lv_name  TYPE sobj_name,
-          lx_error TYPE REF TO cx_root.
-
-    FIELD-SYMBOLS: <lt_names>   TYPE STANDARD TABLE,
-                   <ls_name>    TYPE any,
-                   <lv_ddlname> TYPE any.
+    DATA lx_error TYPE REF TO cx_root.
 
     IF it_ddls IS INITIAL.
       RETURN.
     ENDIF.
 
     TRY.
-        CREATE DATA lr_names TYPE ('IF_DD_DDL_TYPES=>TY_T_DDLNAMES').
-      CATCH cx_sy_create_data_error.
-        RETURN.
-    ENDTRY.
-    ASSIGN lr_names->* TO <lt_names>.
-
-    lt_ddls = it_ddls.
-    SORT lt_ddls.
-    DELETE ADJACENT DUPLICATES FROM lt_ddls.
-    LOOP AT lt_ddls INTO lv_name.
-      APPEND INITIAL LINE TO <lt_names> ASSIGNING <ls_name>.
-      ASSIGN COMPONENT 'DDLNAME' OF STRUCTURE <ls_name> TO <lv_ddlname>.
-      IF sy-subrc = 0.
-        <lv_ddlname> = lv_name.
-      ENDIF.
-    ENDLOOP.
-
-    TRY.
         CALL METHOD ('CL_WB_DDLS_RIS_INDEXER')=>('UPDATE_INDEX_FOR_MULTIPLE_DDLS')
           EXPORTING
-            ddl_names = <lt_names>.
+            ddl_names = it_ddls.
       CATCH cx_sy_dyn_call_error.
         " Index API not available on this release
         RETURN.
