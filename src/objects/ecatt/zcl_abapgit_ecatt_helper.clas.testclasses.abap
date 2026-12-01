@@ -12,6 +12,7 @@ CLASS ltcl_strip_deep_data DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARM
     METHODS whitespace_nodes_removed FOR TESTING RAISING cx_static_check.
     METHODS leaf_value_kept FOR TESTING RAISING cx_static_check.
     METHODS whitespace_leaf_kept FOR TESTING RAISING cx_static_check.
+    METHODS multiline_leaf_kept FOR TESTING RAISING cx_static_check.
     METHODS inner_blanks_kept FOR TESTING RAISING cx_static_check.
     METHODS entity_in_mixed_text FOR TESTING RAISING cx_static_check.
     METHODS cdata_and_comment_kept FOR TESTING RAISING cx_static_check.
@@ -138,6 +139,15 @@ CLASS ltcl_strip_deep_data IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       act = strip( |<DEEP_DATA>\n <FM>\n  <INPUT> </INPUT>\n </FM>\n</DEEP_DATA>| )
       exp = |<DEEP_DATA><FM><INPUT> </INPUT></FM></DEEP_DATA>| ).
+
+  ENDMETHOD.
+
+  METHOD multiline_leaf_kept.
+
+    " values may span several lines, e.g. a STRING parameter
+    cl_abap_unit_assert=>assert_equals(
+      act = strip( |<DEEP_DATA>\n <FM>\n  <TEXT>line1\nline2\n</TEXT>\n </FM>\n</DEEP_DATA>| )
+      exp = |<DEEP_DATA><FM><TEXT>line1\nline2\n</TEXT></FM></DEEP_DATA>| ).
 
   ENDMETHOD.
 
