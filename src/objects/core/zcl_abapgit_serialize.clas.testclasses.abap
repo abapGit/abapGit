@@ -273,6 +273,9 @@ CLASS ltd_exit IMPLEMENTATION.
   METHOD zif_abapgit_exit~validate_before_push.
   ENDMETHOD.
 
+  METHOD zif_abapgit_exit~adjust_pull_decisions.
+  ENDMETHOD.
+
   METHOD zif_abapgit_exit~validate_after_push.
   ENDMETHOD.
 
