@@ -784,8 +784,8 @@ CLASS zcl_abapgit_serialize IMPLEMENTATION.
         CONTINUE.
       ENDIF.
 
-      " Per-object mode gives each object c_wait_seconds. A task is only given up once it had that
-      " long for each of its objects, i.e. after one wait per object of the largest outstanding task
+      " Each object gets c_wait_seconds. A task is only given up once it had that long for each of
+      " its objects, i.e. after one wait per object of the largest outstanding task
       lv_stalls = lv_stalls + 1.
       lv_limit = 1.
       LOOP AT mt_tasks ASSIGNING <ls_task>.
