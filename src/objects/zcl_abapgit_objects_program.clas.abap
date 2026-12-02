@@ -1288,6 +1288,16 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
         zcx_abapgit_exception=>raise_t100( ).
       ENDIF.
 
+      " RPY_DYNPRO_READ_NATIVE ignores sy-subrc of its D020T read, so a screen without description
+      " in its original language gets the description read last in the same session
+      SELECT SINGLE dtxt FROM d020t INTO ls_header-descript
+        WHERE prog = iv_program_name
+        AND dynr = <ls_d020s>-dnum
+        AND lang = ls_header-language.
+      IF sy-subrc <> 0.
+        CLEAR ls_header-descript.
+      ENDIF.
+
       "#2746: we need the dynpro fields in internal format:
       FREE lt_fieldlist_int.
 
