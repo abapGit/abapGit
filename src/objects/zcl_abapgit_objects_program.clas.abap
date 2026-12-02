@@ -1288,8 +1288,9 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
         zcx_abapgit_exception=>raise_t100( ).
       ENDIF.
 
-      " RPY_DYNPRO_READ_NATIVE ignores sy-subrc of its D020T read, so a screen without description
-      " in its original language gets the description read last in the same session
+      " On older releases (seen on 740, fixed in the standard by 816), RPY_DYNPRO_READ_NATIVE ignores
+      " sy-subrc of its D020T read: a screen without description in its original language gets the
+      " description read last in the same session. Read it here until those releases are no longer supported
       SELECT SINGLE dtxt FROM d020t INTO ls_header-descript
         WHERE prog = iv_program_name
         AND dynr = <ls_d020s>-dnum
