@@ -15,7 +15,7 @@ CLASS zcl_abapgit_object_ssfo DEFINITION
 
     CONSTANTS c_prefix TYPE string VALUE 'File:'.
 
-    METHODS fix_ids
+    CLASS-METHODS fix_ids
       IMPORTING
         !it_nodes TYPE ty_nodes.
     CLASS-METHODS sort_texts
@@ -24,12 +24,6 @@ CLASS zcl_abapgit_object_ssfo DEFINITION
         !ii_caption TYPE REF TO if_ixml_node
       RAISING
         zcx_abapgit_exception .
-    CLASS-METHODS is_code_node
-      IMPORTING
-        !ii_node       TYPE REF TO if_ixml_node
-        !iv_name       TYPE string
-      RETURNING
-        VALUE(rv_code) TYPE abap_bool.
     CLASS-METHODS create_element_iterator
       IMPORTING
         !ii_document       TYPE REF TO if_ixml_document
@@ -61,7 +55,7 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
 
   METHOD create_element_iterator.
 
-    " Visit elements only; the text nodes between them are never of interest
+    " Visit elements only; leaf values are accessed via the elements themselves
     ri_iterator = ii_document->create_iterator_filtered(
       ii_document->create_filter_node_type( if_ixml_node=>co_node_element ) ).
 
@@ -120,7 +114,7 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
       ty_id_mappings TYPE HASHED TABLE OF ty_id_mapping
                           WITH UNIQUE KEY old.
 
-    DATA: lv_name       TYPE string,
+    DATA: lv_id         TYPE string,
           li_idref      TYPE REF TO if_ixml_node,
           li_node       TYPE REF TO if_ixml_node,
           li_attr       TYPE REF TO if_ixml_named_node_map,
@@ -135,8 +129,8 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
         READ TABLE lt_id_mapping WITH KEY old = ls_id_mapping-old
                                  INTO ls_id_mapping.
         IF sy-subrc <> 0.
-          lv_name = lines( lt_id_mapping ) + 1.
-          ls_id_mapping-new = condense( lv_name ).
+          lv_id = lines( lt_id_mapping ) + 1.
+          ls_id_mapping-new = condense( lv_id ).
           INSERT ls_id_mapping INTO TABLE lt_id_mapping.
         ENDIF.
 
@@ -189,16 +183,6 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
     rv_hash = substring(
       val = zcl_abapgit_hash=>sha1_string( lv_path )
       len = 8 ).
-
-  ENDMETHOD.
-
-
-  METHOD is_code_node.
-
-    CASE iv_name.
-      WHEN 'CODE' OR 'GTYPES' OR 'GCODING' OR 'FCODING'.
-        rv_code = boolc( ii_node->get_namespace_prefix( ) IS INITIAL ).
-    ENDCASE.
 
   ENDMETHOD.
 
@@ -364,13 +348,11 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
           li_node->set_value( sy-uzeit(2) && ':' && sy-uzeit+2(2) && ':' && sy-uzeit+4(2) ).
         WHEN 'FIRSTUSER' OR 'LASTUSER'.
           li_node->set_value( sy-uname && '' ).
-
+        WHEN 'CODE' OR 'GTYPES' OR 'GCODING' OR 'FCODING'.
+          IF li_node->get_namespace_prefix( ) IS INITIAL.
+            deserialize_sources( li_node ).
+          ENDIF.
       ENDCASE.
-
-      IF is_code_node( ii_node = li_node
-                       iv_name = lv_name ) = abap_true.
-        deserialize_sources( li_node ).
-      ENDIF.
 
       li_node = li_iterator->get_next( ).
     ENDWHILE.
@@ -571,9 +553,8 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
           APPEND li_node TO lt_id_nodes.
         WHEN 'T_CAPTION'.
           APPEND li_node TO lt_captions.
-        WHEN OTHERS.
-          IF is_code_node( ii_node = li_node
-                           iv_name = lv_name ) = abap_true.
+        WHEN 'CODE' OR 'GTYPES' OR 'GCODING' OR 'FCODING'.
+          IF li_node->get_namespace_prefix( ) IS INITIAL.
             serialize_sources( li_node ).
           ENDIF.
       ENDCASE.
