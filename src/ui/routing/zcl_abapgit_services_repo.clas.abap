@@ -550,6 +550,19 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
         zcl_abapgit_ui_factory=>get_popups( )->popup_transport_request( cs_checks-transport-type ).
     ENDIF.
 
+    " Data customizing request is only needed if a table row was selected
+    IF cs_checks-customizing-required = abap_true.
+      READ TABLE lt_decision TRANSPORTING NO FIELDS
+        WITH KEY obj_type = zif_abapgit_data_config=>c_data_type-tabu.
+      IF sy-subrc = 0.
+        READ TABLE lt_decision TRANSPORTING NO FIELDS
+          WITH KEY obj_type = zif_abapgit_data_config=>c_data_type-tabu decision = zif_abapgit_definitions=>c_yes.
+        IF sy-subrc <> 0.
+          cs_checks-customizing-required = abap_false.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+
     IF cs_checks-customizing-required = abap_true AND cs_checks-customizing-transport IS INITIAL.
       cs_checks-customizing-transport =
         zcl_abapgit_ui_factory=>get_popups( )->popup_transport_request( cs_checks-customizing-type ).
