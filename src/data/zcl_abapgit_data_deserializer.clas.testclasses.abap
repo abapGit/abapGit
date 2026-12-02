@@ -8,6 +8,8 @@ CLASS ltcl_test DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
     METHODS preview_database_changes_ins FOR TESTING RAISING cx_static_check.
     METHODS preview_database_changes_upd FOR TESTING RAISING cx_static_check.
     METHODS preview_database_changes_del FOR TESTING RAISING cx_static_check.
+    METHODS customizing_changes_empty FOR TESTING RAISING cx_static_check.
+    METHODS customizing_changes_no_tabu FOR TESTING RAISING cx_static_check.
 
 ENDCLASS.
 
@@ -226,6 +228,39 @@ CLASS ltcl_test IMPLEMENTATION.
         exp = lc_msgnr
         act = <ls_del>-msgnr ).
     ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD customizing_changes_empty.
+
+    DATA li_cut       TYPE REF TO zcl_abapgit_data_deserializer.
+    DATA lt_overwrite TYPE zif_abapgit_definitions=>ty_overwrite_tt.
+
+    CREATE OBJECT li_cut TYPE zcl_abapgit_data_deserializer.
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = abap_false
+      act = li_cut->has_customizing_changes( lt_overwrite ) ).
+
+  ENDMETHOD.
+
+
+  METHOD customizing_changes_no_tabu.
+
+    DATA li_cut       TYPE REF TO zcl_abapgit_data_deserializer.
+    DATA lt_overwrite TYPE zif_abapgit_definitions=>ty_overwrite_tt.
+    DATA ls_overwrite LIKE LINE OF lt_overwrite.
+
+    CREATE OBJECT li_cut TYPE zcl_abapgit_data_deserializer.
+
+    ls_overwrite-obj_type = 'PROG'.
+    ls_overwrite-obj_name = 'ZFOO'.
+    INSERT ls_overwrite INTO TABLE lt_overwrite.
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = abap_false
+      act = li_cut->has_customizing_changes( lt_overwrite ) ).
 
   ENDMETHOD.
 
