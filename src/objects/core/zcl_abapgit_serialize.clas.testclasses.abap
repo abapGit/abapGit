@@ -1270,7 +1270,8 @@ CLASS ltcl_serialize_batch_tasks IMPLEMENTATION.
 
     DATA: lt_files TYPE zif_abapgit_definitions=>ty_files_item_tt,
           lt_first TYPE zcl_abapgit_serialize=>ty_parallel_objects,
-          lt_last  TYPE zcl_abapgit_serialize=>ty_parallel_objects.
+          lt_last  TYPE zcl_abapgit_serialize=>ty_parallel_objects,
+          lv_small TYPE abap_bool.
 
     mo_cut->mv_batch_size = 0.
 
@@ -1286,8 +1287,9 @@ CLASS ltcl_serialize_batch_tasks IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       act = lines( lt_first )
       exp = 15 ).
+    lv_small = boolc( lines( lt_last ) <= 4 ).
     cl_abap_unit_assert=>assert_equals(
-      act = boolc( lines( lt_last ) <= 4 )
+      act = lv_small
       exp = abap_true ).
 
   ENDMETHOD.
