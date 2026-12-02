@@ -78,7 +78,8 @@ CLASS ltcl_test_sort_texts IMPLEMENTATION.
 
     lv_xml = '<T_CAPTION></T_CAPTION>'.
     li_xml_doc = parse( lv_xml ).
-    zcl_abapgit_object_ssfo=>sort_texts( li_xml_doc ).
+    zcl_abapgit_object_ssfo=>sort_texts( ii_xml_doc = li_xml_doc
+                                         ii_caption = li_xml_doc->get_root_element( ) ).
     lv_result = render( li_xml_doc ).
 
     cl_abap_unit_assert=>assert_char_cp(
@@ -111,7 +112,8 @@ CLASS ltcl_test_sort_texts IMPLEMENTATION.
       |  </item>| &&
       |</T_CAPTION>|.
     li_xml_doc = parse( lv_xml ).
-    zcl_abapgit_object_ssfo=>sort_texts( li_xml_doc ).
+    zcl_abapgit_object_ssfo=>sort_texts( ii_xml_doc = li_xml_doc
+                                         ii_caption = li_xml_doc->get_root_element( ) ).
     lv_result = render( li_xml_doc ).
 
 * check LANGU = A is sorted first
@@ -145,7 +147,8 @@ CLASS ltcl_test_sort_texts IMPLEMENTATION.
       |  </item>| &&
       |</T_CAPTION>|.
     li_xml_doc = parse( lv_xml ).
-    zcl_abapgit_object_ssfo=>sort_texts( li_xml_doc ).
+    zcl_abapgit_object_ssfo=>sort_texts( ii_xml_doc = li_xml_doc
+                                         ii_caption = li_xml_doc->get_root_element( ) ).
     lv_result = render( li_xml_doc ).
 
     cl_abap_unit_assert=>assert_char_cp(

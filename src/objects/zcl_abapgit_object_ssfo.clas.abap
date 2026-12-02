@@ -11,22 +11,30 @@ CLASS zcl_abapgit_object_ssfo DEFINITION
   PRIVATE SECTION.
 
     TYPES:
-      ty_string_range TYPE RANGE OF string .
+      ty_nodes TYPE STANDARD TABLE OF REF TO if_ixml_node WITH DEFAULT KEY.
 
-    CLASS-DATA gt_range_node_codes TYPE ty_string_range .
     CONSTANTS c_prefix TYPE string VALUE 'File:'.
 
     METHODS fix_ids
       IMPORTING
-        !ii_xml_doc TYPE REF TO if_ixml_document .
+        !it_nodes TYPE ty_nodes.
     CLASS-METHODS sort_texts
       IMPORTING
         !ii_xml_doc TYPE REF TO if_ixml_document
+        !ii_caption TYPE REF TO if_ixml_node
       RAISING
         zcx_abapgit_exception .
-    METHODS get_range_node_codes
+    CLASS-METHODS is_code_node
+      IMPORTING
+        !ii_node       TYPE REF TO if_ixml_node
+        !iv_name       TYPE string
       RETURNING
-        VALUE(rt_range_node_codes) TYPE ty_string_range .
+        VALUE(rv_code) TYPE abap_bool.
+    CLASS-METHODS create_element_iterator
+      IMPORTING
+        !ii_document       TYPE REF TO if_ixml_document
+      RETURNING
+        VALUE(ri_iterator) TYPE REF TO if_ixml_node_iterator.
     METHODS deserialize_sources
       IMPORTING
         !ii_node TYPE REF TO if_ixml_node
@@ -49,6 +57,15 @@ ENDCLASS.
 
 
 CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
+
+
+  METHOD create_element_iterator.
+
+    " Visit elements only; the text nodes between them are never of interest
+    ri_iterator = ii_document->create_iterator_filtered(
+      ii_document->create_filter_node_type( if_ixml_node=>co_node_element ) ).
+
+  ENDMETHOD.
 
 
   METHOD deserialize_sources.
@@ -92,6 +109,8 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
     "
     " It is important that IDs and IDREFs which are the same before the fix
     " are also the same after the fix.
+    "
+    " it_nodes holds the NODE and WINDOW elements in document order
 
     TYPES:
       BEGIN OF ty_id_mapping,
@@ -105,55 +124,42 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
           li_idref      TYPE REF TO if_ixml_node,
           li_node       TYPE REF TO if_ixml_node,
           li_attr       TYPE REF TO if_ixml_named_node_map,
-          li_iterator   TYPE REF TO if_ixml_node_iterator,
           lt_id_mapping TYPE ty_id_mappings,
           ls_id_mapping LIKE LINE OF lt_id_mapping.
 
-    li_iterator = ii_xml_doc->create_iterator( ).
-    li_node = li_iterator->get_next( ).
-    WHILE NOT li_node IS INITIAL.
-      lv_name = li_node->get_name( ).
-      IF lv_name = 'NODE' OR lv_name = 'WINDOW'.
-        li_idref = li_node->get_attributes( )->get_named_item( 'IDREF' ).
-        IF li_idref IS BOUND.
+    LOOP AT it_nodes INTO li_node.
+      li_idref = li_node->get_attributes( )->get_named_item( 'IDREF' ).
+      IF li_idref IS BOUND.
 
-          ls_id_mapping-old = li_idref->get_value( ).
-          READ TABLE lt_id_mapping WITH KEY old = ls_id_mapping-old
-                                   INTO ls_id_mapping.
-          IF sy-subrc <> 0.
-            lv_name = lines( lt_id_mapping ) + 1.
-            ls_id_mapping-new = condense( lv_name ).
-            INSERT ls_id_mapping INTO TABLE lt_id_mapping.
-          ENDIF.
+        ls_id_mapping-old = li_idref->get_value( ).
+        READ TABLE lt_id_mapping WITH KEY old = ls_id_mapping-old
+                                 INTO ls_id_mapping.
+        IF sy-subrc <> 0.
+          lv_name = lines( lt_id_mapping ) + 1.
+          ls_id_mapping-new = condense( lv_name ).
+          INSERT ls_id_mapping INTO TABLE lt_id_mapping.
+        ENDIF.
 
+        li_idref->set_value( |{ ls_id_mapping-new }| ).
+      ENDIF.
+    ENDLOOP.
+
+    LOOP AT it_nodes INTO li_node.
+      li_idref = li_node->get_attributes( )->get_named_item( 'ID' ).
+      IF li_idref IS BOUND.
+
+        ls_id_mapping-old = li_idref->get_value( ).
+        READ TABLE lt_id_mapping WITH KEY old = ls_id_mapping-old
+                                 INTO ls_id_mapping.
+        IF sy-subrc = 0.
           li_idref->set_value( |{ ls_id_mapping-new }| ).
+        ELSE.
+          li_attr = li_node->get_attributes( ).
+          li_attr->remove_named_item( 'ID' ).
         ENDIF.
+
       ENDIF.
-      li_node = li_iterator->get_next( ).
-    ENDWHILE.
-
-    li_iterator = ii_xml_doc->create_iterator( ).
-    li_node = li_iterator->get_next( ).
-    WHILE NOT li_node IS INITIAL.
-      lv_name = li_node->get_name( ).
-      IF lv_name = 'NODE' OR lv_name = 'WINDOW'.
-        li_idref = li_node->get_attributes( )->get_named_item( 'ID' ).
-        IF li_idref IS BOUND.
-
-          ls_id_mapping-old = li_idref->get_value( ).
-          READ TABLE lt_id_mapping WITH KEY old = ls_id_mapping-old
-                                   INTO ls_id_mapping.
-          IF sy-subrc = 0.
-            li_idref->set_value( |{ ls_id_mapping-new }| ).
-          ELSE.
-            li_attr = li_node->get_attributes( ).
-            li_attr->remove_named_item( 'ID' ).
-          ENDIF.
-
-        ENDIF.
-      ENDIF.
-      li_node = li_iterator->get_next( ).
-    ENDWHILE.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -187,24 +193,12 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD get_range_node_codes.
+  METHOD is_code_node.
 
-    DATA: ls_range_node_code TYPE LINE OF ty_string_range.
-
-    IF gt_range_node_codes IS INITIAL.
-      ls_range_node_code-sign   = 'I'.
-      ls_range_node_code-option = 'EQ'.
-      ls_range_node_code-low    = 'CODE'.
-      INSERT ls_range_node_code INTO TABLE gt_range_node_codes.
-      ls_range_node_code-low    = 'GTYPES'.
-      INSERT ls_range_node_code INTO TABLE gt_range_node_codes.
-      ls_range_node_code-low    = 'GCODING'.
-      INSERT ls_range_node_code INTO TABLE gt_range_node_codes.
-      ls_range_node_code-low    = 'FCODING'.
-      INSERT ls_range_node_code INTO TABLE gt_range_node_codes.
-    ENDIF.
-
-    rt_range_node_codes = gt_range_node_codes.
+    CASE iv_name.
+      WHEN 'CODE' OR 'GTYPES' OR 'GCODING' OR 'FCODING'.
+        rv_code = boolc( ii_node->get_namespace_prefix( ) IS INITIAL ).
+    ENDCASE.
 
   ENDMETHOD.
 
@@ -245,11 +239,9 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
 
   METHOD sort_texts.
 
-    DATA: li_node      TYPE REF TO if_ixml_node,
-          li_item      TYPE REF TO if_ixml_node,
+    DATA: li_item      TYPE REF TO if_ixml_node,
           li_field     TYPE REF TO if_ixml_node,
           li_item_list TYPE REF TO if_ixml_node_list,
-          li_iterator  TYPE REF TO if_ixml_node_iterator,
           li_items     TYPE REF TO if_ixml_node_iterator,
           lv_index     TYPE i,
           lv_field     TYPE fieldname,
@@ -258,67 +250,57 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
 
     FIELD-SYMBOLS <lv_field> TYPE any.
 
-    li_iterator = ii_xml_doc->create_iterator( ).
-    li_node = li_iterator->get_next( ).
-    WHILE NOT li_node IS INITIAL.
-      IF li_node->get_name( ) = 'T_CAPTION'.
+    " Read all records of this T_CAPTION
+    li_item_list = ii_caption->get_children( ).
+    li_items = li_item_list->create_iterator( ).
+    DO.
+      li_item = li_items->get_next( ).
+      IF li_item IS INITIAL.
+        EXIT.
+      ENDIF.
+      CLEAR ls_item.
+      li_field = li_item->get_first_child( ).
+      WHILE NOT li_field IS INITIAL.
+        lv_field = li_field->get_name( ).
+        ASSIGN COMPONENT lv_field OF STRUCTURE ls_item TO <lv_field>.
+        ASSERT sy-subrc = 0.
+        <lv_field> = li_field->get_value( ).
+        li_field = li_field->get_next( ).
+      ENDWHILE.
+      INSERT ls_item INTO TABLE lt_items.
+    ENDDO.
 
-        " Read all records for T_CAPTION
-        CLEAR lt_items.
-        li_item_list = li_node->get_children( ).
-        li_items = li_item_list->create_iterator( ).
-        DO.
-          li_item = li_items->get_next( ).
-          IF li_item IS INITIAL.
-            EXIT.
-          ENDIF.
-          CLEAR ls_item.
-          li_field = li_item->get_first_child( ).
-          WHILE NOT li_field IS INITIAL.
-            lv_field = li_field->get_name( ).
-            ASSIGN COMPONENT lv_field OF STRUCTURE ls_item TO <lv_field>.
-            ASSERT sy-subrc = 0.
-            <lv_field> = li_field->get_value( ).
-            li_field = li_field->get_next( ).
-          ENDWHILE.
-          INSERT ls_item INTO TABLE lt_items.
-        ENDDO.
+    SORT lt_items.
 
-        SORT lt_items.
-
-        " Write all records back after sorting
-        lv_index = 1.
-        li_items = li_item_list->create_iterator( ).
-        DO.
-          li_item = li_items->get_next( ).
-          IF li_item IS INITIAL.
-            EXIT.
-          ENDIF.
-          READ TABLE lt_items INTO ls_item INDEX lv_index.
-          li_field = li_item->get_first_child( ).
-          WHILE NOT li_field IS INITIAL.
-            lv_field = li_field->get_name( ).
-            ASSIGN COMPONENT lv_field OF STRUCTURE ls_item TO <lv_field>.
-            ASSERT sy-subrc = 0.
-            li_field->set_value( |{ <lv_field> }| ).
-            li_field = li_field->get_next( ).
-          ENDWHILE.
+    " Write all records back after sorting
+    lv_index = 1.
+    li_items = li_item_list->create_iterator( ).
+    DO.
+      li_item = li_items->get_next( ).
+      IF li_item IS INITIAL.
+        EXIT.
+      ENDIF.
+      READ TABLE lt_items INTO ls_item INDEX lv_index.
+      li_field = li_item->get_first_child( ).
+      WHILE NOT li_field IS INITIAL.
+        lv_field = li_field->get_name( ).
+        ASSIGN COMPONENT lv_field OF STRUCTURE ls_item TO <lv_field>.
+        ASSERT sy-subrc = 0.
+        li_field->set_value( |{ <lv_field> }| ).
+        li_field = li_field->get_next( ).
+      ENDWHILE.
 
 * guess this can only happen for CAPTION field, as other are key fields
 * always add the empty values or they will cause diffs
-          IF lv_field <> 'CAPTION'.
-            ii_xml_doc->create_simple_element(
-              name   = 'CAPTION'
-              value  = |{ ls_item-caption }|
-              parent = li_item ).
-          ENDIF.
-
-          lv_index = lv_index + 1.
-        ENDDO.
-
+      IF lv_field <> 'CAPTION'.
+        ii_xml_doc->create_simple_element(
+          name   = 'CAPTION'
+          value  = |{ ls_item-caption }|
+          parent = li_item ).
       ENDIF.
-      li_node = li_iterator->get_next( ).
-    ENDWHILE.
+
+      lv_index = lv_index + 1.
+    ENDDO.
 
   ENDMETHOD.
 
@@ -371,7 +353,7 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
     CREATE OBJECT lo_sf.
 
 * set "created by" and "changed by" to current user
-    li_iterator = io_xml->get_raw( )->get_root_element( )->create_iterator( ).
+    li_iterator = create_element_iterator( io_xml->get_raw( ) ).
     li_node = li_iterator->get_next( ).
     WHILE NOT li_node IS INITIAL.
       lv_name = li_node->get_name( ).
@@ -385,7 +367,8 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
 
       ENDCASE.
 
-      IF lv_name IN get_range_node_codes( ) AND li_node->get_namespace_prefix( ) IS INITIAL.
+      IF is_code_node( ii_node = li_node
+                       iv_name = lv_name ) = abap_true.
         deserialize_sources( li_node ).
       ENDIF.
 
@@ -553,7 +536,9 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
           li_iterator TYPE REF TO if_ixml_node_iterator,
           lv_formname TYPE tdsfname,
           li_ixml     TYPE REF TO if_ixml,
-          li_xml_doc  TYPE REF TO if_ixml_document.
+          li_xml_doc  TYPE REF TO if_ixml_document,
+          lt_id_nodes TYPE ty_nodes,
+          lt_captions TYPE ty_nodes.
 
     li_ixml = cl_ixml=>create( ).
     li_xml_doc = li_ixml->create_document( ).
@@ -571,31 +556,37 @@ CLASS zcl_abapgit_object_ssfo IMPLEMENTATION.
     lo_sf->xml_download( EXPORTING parent   = li_xml_doc
                          CHANGING  document = li_xml_doc ).
 
-    li_iterator = li_xml_doc->create_iterator( ).
+    " One pass over the elements; IDs and texts are fixed afterwards, as before
+    li_iterator = create_element_iterator( li_xml_doc ).
     li_node = li_iterator->get_next( ).
     WHILE NOT li_node IS INITIAL.
 
       lv_name = li_node->get_name( ).
-      IF lv_name = 'DEVCLASS'
-          OR lv_name = 'LASTDATE'
-          OR lv_name = 'LASTTIME'.
-        li_node->set_value( '' ).
-      ENDIF.
-      IF lv_name = 'FIRSTUSER'
-          OR lv_name = 'LASTUSER'.
-        li_node->set_value( 'DUMMY' ).
-      ENDIF.
-
-      IF lv_name IN get_range_node_codes( ) AND li_node->get_namespace_prefix( ) IS INITIAL.
-        serialize_sources( li_node ).
-      ENDIF.
+      CASE lv_name.
+        WHEN 'DEVCLASS' OR 'LASTDATE' OR 'LASTTIME'.
+          li_node->set_value( '' ).
+        WHEN 'FIRSTUSER' OR 'LASTUSER'.
+          li_node->set_value( 'DUMMY' ).
+        WHEN 'NODE' OR 'WINDOW'.
+          APPEND li_node TO lt_id_nodes.
+        WHEN 'T_CAPTION'.
+          APPEND li_node TO lt_captions.
+        WHEN OTHERS.
+          IF is_code_node( ii_node = li_node
+                           iv_name = lv_name ) = abap_true.
+            serialize_sources( li_node ).
+          ENDIF.
+      ENDCASE.
 
       li_node = li_iterator->get_next( ).
     ENDWHILE.
 
-    fix_ids( li_xml_doc ).
+    fix_ids( lt_id_nodes ).
 
-    sort_texts( li_xml_doc ).
+    LOOP AT lt_captions INTO li_node.
+      sort_texts( ii_xml_doc = li_xml_doc
+                  ii_caption = li_node ).
+    ENDLOOP.
 
     li_element = li_xml_doc->get_root_element( ).
     li_element->set_attribute(
