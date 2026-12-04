@@ -461,4 +461,109 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
       iv_ext    = 'json' ).
 
   ENDMETHOD.
+
+
+  METHOD zif_abapgit_longtexts~serialize_multiple.
+
+    TYPES:
+      ty_id_range TYPE RANGE OF dokil-id,
+      BEGIN OF ty_group,
+        object   TYPE dokil-object,
+        id_range TYPE ty_id_range,
+      END OF ty_group.
+
+    DATA: lt_groups    TYPE STANDARD TABLE OF ty_group WITH DEFAULT KEY,
+          lt_id_range  TYPE ty_id_range,
+          ls_id_range  TYPE LINE OF ty_id_range,
+          lv_object    TYPE dokil-object,
+          lt_dokil     TYPE zif_abapgit_definitions=>ty_dokil_tt,
+          lt_dokil_all TYPE zif_abapgit_definitions=>ty_dokil_tt,
+          lt_dokil_id  TYPE zif_abapgit_definitions=>ty_dokil_tt,
+          lt_longtexts TYPE zif_abapgit_longtexts=>ty_longtexts,
+          lv_name      TYPE string.
+
+    FIELD-SYMBOLS: <ls_id>    LIKE LINE OF it_longtext_ids,
+                   <ls_group> TYPE ty_group,
+                   <ls_dokil> LIKE LINE OF lt_dokil_all.
+
+    IF it_longtext_ids IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    LOOP AT it_longtext_ids ASSIGNING <ls_id>.
+      IF iv_object_name CA '#'.
+        zcx_abapgit_exception=>raise( |Invalid name for longtext: { <ls_id>-id } { iv_object_name }| ).
+      ENDIF.
+
+      lv_object = escape_name(
+        iv_longtext_id = <ls_id>-id
+        iv_object_name = iv_object_name ).
+
+      READ TABLE lt_groups ASSIGNING <ls_group> WITH KEY object = lv_object.
+      IF sy-subrc <> 0.
+        APPEND INITIAL LINE TO lt_groups ASSIGNING <ls_group>.
+        <ls_group>-object = lv_object.
+      ENDIF.
+
+      CLEAR ls_id_range.
+      ls_id_range-sign   = 'I'.
+      ls_id_range-option = 'EQ'.
+      ls_id_range-low    = <ls_id>-id.
+      INSERT ls_id_range INTO TABLE <ls_group>-id_range.
+    ENDLOOP.
+
+    LOOP AT lt_groups ASSIGNING <ls_group>.
+      CLEAR lt_dokil.
+      lv_object   = <ls_group>-object.
+      lt_id_range = <ls_group>-id_range.
+
+      IF io_i18n_params->ms_params-main_language_only = abap_true.
+        SELECT * FROM dokil
+          INTO TABLE lt_dokil
+          WHERE id IN lt_id_range
+            AND object LIKE lv_object ESCAPE '#'
+            AND masterlang = abap_true
+          ORDER BY PRIMARY KEY.
+      ELSE.
+        SELECT * FROM dokil
+          INTO TABLE lt_dokil
+          WHERE id IN lt_id_range
+            AND object LIKE lv_object ESCAPE '#'
+          ORDER BY PRIMARY KEY.
+      ENDIF.
+
+      APPEND LINES OF lt_dokil TO lt_dokil_all.
+    ENDLOOP.
+
+    IF lt_dokil_all IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    LOOP AT it_longtext_ids ASSIGNING <ls_id>.
+      CLEAR lt_dokil_id.
+      LOOP AT lt_dokil_all ASSIGNING <ls_dokil> WHERE id = <ls_id>-id.
+        INSERT <ls_dokil> INTO TABLE lt_dokil_id.
+      ENDLOOP.
+
+      IF lt_dokil_id IS INITIAL.
+        CONTINUE.
+      ENDIF.
+
+      lt_longtexts = read(
+        iv_object_name    = iv_object_name
+        iv_longtext_id    = <ls_id>-id
+        it_dokil          = lt_dokil_id
+        iv_main_lang_only = io_i18n_params->ms_params-main_language_only ).
+
+      lv_name = <ls_id>-name.
+      IF lv_name IS INITIAL.
+        lv_name = 'LONGTEXTS'.
+      ENDIF.
+
+      ii_xml->add(
+        iv_name = lv_name
+        ig_data = lt_longtexts ).
+    ENDLOOP.
+
+  ENDMETHOD.
 ENDCLASS.
