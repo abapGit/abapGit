@@ -25,12 +25,26 @@ CLASS zcl_abapgit_longtexts DEFINITION
     CONSTANTS c_docu_state_active TYPE dokstate VALUE 'A' ##NO_TEXT.
     CONSTANTS c_docu_type_general TYPE dokil-typ VALUE 'E' ##NO_TEXT.
 
+    TYPES:
+      BEGIN OF ty_dokil_by_id,
+        id    TYPE dokil-id,
+        name  TYPE string,
+        dokil TYPE zif_abapgit_definitions=>ty_dokil_tt,
+      END OF ty_dokil_by_id,
+      ty_dokil_by_id_tt TYPE STANDARD TABLE OF ty_dokil_by_id WITH DEFAULT KEY.
+
     METHODS escape_name
       IMPORTING
         !iv_longtext_id  TYPE dokil-id
         !iv_object_name  TYPE clike
       RETURNING
         VALUE(rv_object) TYPE dokil-object.
+    METHODS split_by_id
+      IMPORTING
+        !it_longtext_ids TYPE zif_abapgit_longtexts=>ty_longtext_ids
+        !it_dokil        TYPE zif_abapgit_definitions=>ty_dokil_tt
+      RETURNING
+        VALUE(rt_split)  TYPE ty_dokil_by_id_tt.
 ENDCLASS.
 
 
@@ -135,6 +149,35 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
 
       INSERT ls_longtext INTO TABLE rt_longtexts.
 
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD split_by_id.
+
+    DATA ls_split LIKE LINE OF rt_split.
+
+    FIELD-SYMBOLS: <ls_id>    LIKE LINE OF it_longtext_ids,
+                   <ls_dokil> LIKE LINE OF it_dokil.
+
+    LOOP AT it_longtext_ids ASSIGNING <ls_id>.
+      CLEAR ls_split.
+      LOOP AT it_dokil ASSIGNING <ls_dokil> WHERE id = <ls_id>-id.
+        INSERT <ls_dokil> INTO TABLE ls_split-dokil.
+      ENDLOOP.
+
+      IF ls_split-dokil IS INITIAL.
+        CONTINUE.
+      ENDIF.
+
+      ls_split-id   = <ls_id>-id.
+      ls_split-name = <ls_id>-name.
+      IF ls_split-name IS INITIAL.
+        ls_split-name = 'LONGTEXTS'.
+      ENDIF.
+
+      APPEND ls_split TO rt_split.
     ENDLOOP.
 
   ENDMETHOD.
@@ -478,19 +521,21 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
           lv_object    TYPE dokil-object,
           lt_dokil     TYPE zif_abapgit_definitions=>ty_dokil_tt,
           lt_dokil_all TYPE zif_abapgit_definitions=>ty_dokil_tt,
-          lt_dokil_id  TYPE zif_abapgit_definitions=>ty_dokil_tt,
-          lt_longtexts TYPE zif_abapgit_longtexts=>ty_longtexts,
-          lv_name      TYPE string.
+          lt_split     TYPE ty_dokil_by_id_tt,
+          lt_longtexts TYPE zif_abapgit_longtexts=>ty_longtexts.
 
     FIELD-SYMBOLS: <ls_id>    LIKE LINE OF it_longtext_ids,
                    <ls_group> TYPE ty_group,
-                   <ls_dokil> LIKE LINE OF lt_dokil_all.
+                   <ls_split> LIKE LINE OF lt_split.
 
     IF it_longtext_ids IS INITIAL.
       RETURN.
     ENDIF.
 
     LOOP AT it_longtext_ids ASSIGNING <ls_id>.
+      IF <ls_id>-id IS INITIAL.
+        zcx_abapgit_exception=>raise( |serialize_longtexts parameter error| ).
+      ENDIF.
       IF iv_object_name CA '#'.
         zcx_abapgit_exception=>raise( |Invalid name for longtext: { <ls_id>-id } { iv_object_name }| ).
       ENDIF.
@@ -539,29 +584,19 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    LOOP AT it_longtext_ids ASSIGNING <ls_id>.
-      CLEAR lt_dokil_id.
-      LOOP AT lt_dokil_all ASSIGNING <ls_dokil> WHERE id = <ls_id>-id.
-        INSERT <ls_dokil> INTO TABLE lt_dokil_id.
-      ENDLOOP.
+    lt_split = split_by_id(
+      it_longtext_ids = it_longtext_ids
+      it_dokil        = lt_dokil_all ).
 
-      IF lt_dokil_id IS INITIAL.
-        CONTINUE.
-      ENDIF.
-
+    LOOP AT lt_split ASSIGNING <ls_split>.
       lt_longtexts = read(
         iv_object_name    = iv_object_name
-        iv_longtext_id    = <ls_id>-id
-        it_dokil          = lt_dokil_id
+        iv_longtext_id    = <ls_split>-id
+        it_dokil          = <ls_split>-dokil
         iv_main_lang_only = io_i18n_params->ms_params-main_language_only ).
 
-      lv_name = <ls_id>-name.
-      IF lv_name IS INITIAL.
-        lv_name = 'LONGTEXTS'.
-      ENDIF.
-
       ii_xml->add(
-        iv_name = lv_name
+        iv_name = <ls_split>-name
         ig_data = lt_longtexts ).
     ENDLOOP.
 
