@@ -1,3 +1,62 @@
+CLASS ltd_environment DEFINITION FOR TESTING.
+
+  PUBLIC SECTION.
+    INTERFACES zif_abapgit_environment.
+
+    METHODS set_system_language_filter
+      IMPORTING
+        it_filter TYPE zif_abapgit_environment=>ty_system_language_filter.
+
+  PRIVATE SECTION.
+    DATA mt_system_language_filter TYPE zif_abapgit_environment=>ty_system_language_filter.
+
+ENDCLASS.
+
+CLASS ltd_environment IMPLEMENTATION.
+
+  METHOD set_system_language_filter.
+    mt_system_language_filter = it_filter.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~check_parallel_processing.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~compare_with_inactive.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~get_available_user_sessions.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~get_basis_release.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~get_system_language_filter.
+    rt_system_language_filter = mt_system_language_filter.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~init_parallel_processing.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~is_merged.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~is_repo_object_changes_allowed.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~is_restart_required.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~is_sap_cloud_platform.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~is_sap_object_allowed.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_environment~is_variant_maintenance.
+  ENDMETHOD.
+
+ENDCLASS.
+
 CLASS ltcl_longtexts DEFINITION FOR TESTING RISK LEVEL HARMLESS
   DURATION SHORT FINAL.
 
@@ -6,7 +65,12 @@ CLASS ltcl_longtexts DEFINITION FOR TESTING RISK LEVEL HARMLESS
 
     METHODS:
       setup,
+      teardown,
       escape_name FOR TESTING,
+      filter_dokil_main_lang_only FOR TESTING,
+      filter_dokil_exclude_tech_lang FOR TESTING,
+      filter_dokil_translation_langs FOR TESTING,
+      filter_dokil_aff_fallback FOR TESTING,
       serialize_multiple_empty FOR TESTING RAISING zcx_abapgit_exception,
       serialize_multiple_invalid FOR TESTING,
       serialize_multiple_empty_id FOR TESTING,
@@ -21,6 +85,11 @@ CLASS ltcl_longtexts IMPLEMENTATION.
 
   METHOD setup.
     CREATE OBJECT mo_cut.
+  ENDMETHOD.
+
+  METHOD teardown.
+    DATA li_environment TYPE REF TO zif_abapgit_environment.
+    zcl_abapgit_injector=>set_environment( li_environment ).
   ENDMETHOD.
 
   METHOD escape_name.
@@ -60,6 +129,185 @@ CLASS ltcl_longtexts IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       act = lv_act
       exp = 'ZCL#_TEST#_TEXT                 %' ).
+
+  ENDMETHOD.
+
+  METHOD filter_dokil_main_lang_only.
+
+    DATA lo_i18n_params TYPE REF TO zcl_abapgit_i18n_params.
+    DATA lt_dokil       TYPE zif_abapgit_definitions=>ty_dokil_tt.
+    DATA ls_dokil       LIKE LINE OF lt_dokil.
+
+    lo_i18n_params = zcl_abapgit_i18n_params=>new(
+      iv_main_language      = 'E'
+      iv_main_language_only = abap_true ).
+
+    " repo main language even when masterlang is false
+    ls_dokil-id         = 'CL'.
+    ls_dokil-object     = 'ZCL_TEST'.
+    ls_dokil-langu      = 'E'.
+    ls_dokil-masterlang = abap_false.
+    APPEND ls_dokil TO lt_dokil.
+
+    " object masterlang differs from repo main language -> must be excluded
+    ls_dokil-langu      = 'D'.
+    ls_dokil-masterlang = abap_true.
+    APPEND ls_dokil TO lt_dokil.
+
+    ls_dokil-langu      = 'F'.
+    ls_dokil-masterlang = abap_false.
+    APPEND ls_dokil TO lt_dokil.
+
+    mo_cut->filter_dokil(
+      EXPORTING
+        io_i18n_params = lo_i18n_params
+      CHANGING
+        ct_dokil       = lt_dokil ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_dokil )
+      exp = 1 ).
+
+    READ TABLE lt_dokil INTO ls_dokil INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_dokil-langu
+      exp = 'E' ).
+
+  ENDMETHOD.
+
+  METHOD filter_dokil_exclude_tech_lang.
+
+    DATA lo_env         TYPE REF TO ltd_environment.
+    DATA lt_filter      TYPE zif_abapgit_environment=>ty_system_language_filter.
+    DATA ls_filter      LIKE LINE OF lt_filter.
+    DATA lo_i18n_params TYPE REF TO zcl_abapgit_i18n_params.
+    DATA lt_dokil       TYPE zif_abapgit_definitions=>ty_dokil_tt.
+    DATA ls_dokil       LIKE LINE OF lt_dokil.
+
+    ls_filter-sign   = 'E'.
+    ls_filter-option = 'EQ'.
+    ls_filter-low    = '1'.
+    APPEND ls_filter TO lt_filter.
+    ls_filter-low    = '2'.
+    APPEND ls_filter TO lt_filter.
+
+    CREATE OBJECT lo_env.
+    lo_env->set_system_language_filter( lt_filter ).
+    zcl_abapgit_injector=>set_environment( lo_env ).
+
+    lo_i18n_params = zcl_abapgit_i18n_params=>new(
+      iv_main_language      = 'E'
+      iv_main_language_only = abap_false ).
+
+    ls_dokil-id     = 'CL'.
+    ls_dokil-object = 'ZCL_TEST'.
+    ls_dokil-langu  = 'E'.
+    APPEND ls_dokil TO lt_dokil.
+    ls_dokil-langu  = 'D'.
+    APPEND ls_dokil TO lt_dokil.
+    ls_dokil-langu  = '1'.
+    APPEND ls_dokil TO lt_dokil.
+    ls_dokil-langu  = '2'.
+    APPEND ls_dokil TO lt_dokil.
+
+    mo_cut->filter_dokil(
+      EXPORTING
+        io_i18n_params = lo_i18n_params
+      CHANGING
+        ct_dokil       = lt_dokil ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_dokil )
+      exp = 2 ).
+
+    READ TABLE lt_dokil INTO ls_dokil INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_dokil-langu
+      exp = 'E' ).
+
+    READ TABLE lt_dokil INTO ls_dokil INDEX 2.
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_dokil-langu
+      exp = 'D' ).
+
+  ENDMETHOD.
+
+  METHOD filter_dokil_translation_langs.
+
+    DATA lt_trans_langs TYPE zif_abapgit_definitions=>ty_languages.
+    DATA lo_i18n_params TYPE REF TO zcl_abapgit_i18n_params.
+    DATA lt_dokil       TYPE zif_abapgit_definitions=>ty_dokil_tt.
+    DATA ls_dokil       LIKE LINE OF lt_dokil.
+
+    APPEND 'DE' TO lt_trans_langs.
+
+    lo_i18n_params = zcl_abapgit_i18n_params=>new(
+      iv_main_language      = 'E'
+      iv_main_language_only = abap_false
+      it_translation_langs  = lt_trans_langs ).
+
+    ls_dokil-id     = 'CL'.
+    ls_dokil-object = 'ZCL_TEST'.
+    ls_dokil-langu  = 'E'.
+    APPEND ls_dokil TO lt_dokil.
+    ls_dokil-langu  = 'D'.
+    APPEND ls_dokil TO lt_dokil.
+    ls_dokil-langu  = 'F'.
+    APPEND ls_dokil TO lt_dokil.
+    ls_dokil-langu  = '1'.
+    APPEND ls_dokil TO lt_dokil.
+
+    mo_cut->filter_dokil(
+      EXPORTING
+        io_i18n_params = lo_i18n_params
+      CHANGING
+        ct_dokil       = lt_dokil ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_dokil )
+      exp = 2 ).
+
+    READ TABLE lt_dokil INTO ls_dokil INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_dokil-langu
+      exp = 'E' ).
+
+    READ TABLE lt_dokil INTO ls_dokil INDEX 2.
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_dokil-langu
+      exp = 'D' ).
+
+  ENDMETHOD.
+
+  METHOD filter_dokil_aff_fallback.
+
+    DATA lt_dokil TYPE zif_abapgit_definitions=>ty_dokil_tt.
+    DATA ls_dokil LIKE LINE OF lt_dokil.
+
+    ls_dokil-id         = 'DO'.
+    ls_dokil-object     = 'ZDOMA'.
+    ls_dokil-langu      = 'E'.
+    ls_dokil-masterlang = abap_false.
+    APPEND ls_dokil TO lt_dokil.
+
+    ls_dokil-langu      = 'D'.
+    ls_dokil-masterlang = abap_true.
+    APPEND ls_dokil TO lt_dokil.
+
+    mo_cut->filter_dokil(
+      EXPORTING
+        iv_main_lang_only = abap_true
+      CHANGING
+        ct_dokil          = lt_dokil ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_dokil )
+      exp = 1 ).
+
+    READ TABLE lt_dokil INTO ls_dokil INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_dokil-langu
+      exp = 'D' ).
 
   ENDMETHOD.
 

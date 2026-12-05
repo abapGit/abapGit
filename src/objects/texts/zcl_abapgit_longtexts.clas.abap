@@ -16,6 +16,7 @@ CLASS zcl_abapgit_longtexts DEFINITION
         !it_dokil           TYPE zif_abapgit_definitions=>ty_dokil_tt
         !iv_main_lang_only  TYPE abap_bool DEFAULT abap_false
         !iv_clear_fields    TYPE abap_bool DEFAULT abap_true
+        !io_i18n_params     TYPE REF TO zcl_abapgit_i18n_params OPTIONAL
       RETURNING
         VALUE(rt_longtexts) TYPE zif_abapgit_longtexts=>ty_longtexts
       RAISING
@@ -26,6 +27,7 @@ CLASS zcl_abapgit_longtexts DEFINITION
     CONSTANTS c_docu_type_general TYPE dokil-typ VALUE 'E' ##NO_TEXT.
 
     TYPES:
+      ty_id_range TYPE RANGE OF dokil-id,
       BEGIN OF ty_dokil_by_id,
         id    TYPE dokil-id,
         name  TYPE string,
@@ -39,6 +41,20 @@ CLASS zcl_abapgit_longtexts DEFINITION
         !iv_object_name  TYPE clike
       RETURNING
         VALUE(rv_object) TYPE dokil-object.
+    METHODS filter_dokil
+      IMPORTING
+        !io_i18n_params    TYPE REF TO zcl_abapgit_i18n_params OPTIONAL
+        !iv_main_lang_only TYPE abap_bool DEFAULT abap_false
+      CHANGING
+        !ct_dokil          TYPE zif_abapgit_definitions=>ty_dokil_tt.
+    METHODS select_dokil
+      IMPORTING
+        !it_id_range       TYPE ty_id_range
+        !iv_object         TYPE dokil-object
+        !io_i18n_params    TYPE REF TO zcl_abapgit_i18n_params OPTIONAL
+        !iv_main_lang_only TYPE abap_bool DEFAULT abap_false
+      RETURNING
+        VALUE(rt_dokil)    TYPE zif_abapgit_definitions=>ty_dokil_tt.
     METHODS split_by_id
       IMPORTING
         !it_longtext_ids TYPE zif_abapgit_longtexts=>ty_longtext_ids
@@ -71,10 +87,31 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD filter_dokil.
+
+    DATA: lv_main_language   TYPE sy-langu,
+          lt_language_filter TYPE zif_abapgit_environment=>ty_system_language_filter.
+
+    IF io_i18n_params IS BOUND AND io_i18n_params->ms_params-main_language_only = abap_true.
+      lv_main_language = io_i18n_params->ms_params-main_language.
+      DELETE ct_dokil WHERE langu <> lv_main_language.
+    ELSEIF io_i18n_params IS BOUND.
+      lv_main_language = io_i18n_params->ms_params-main_language.
+      lt_language_filter = io_i18n_params->build_language_filter( ).
+      DELETE ct_dokil WHERE langu NOT IN lt_language_filter AND langu <> lv_main_language.
+    ELSEIF iv_main_lang_only = abap_true.
+      DELETE ct_dokil WHERE masterlang <> abap_true.
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD read.
 
     DATA: ls_longtext TYPE zif_abapgit_longtexts=>ty_longtext,
           lv_object   TYPE dokil-object,
+          lt_id_range TYPE ty_id_range,
+          ls_id_range TYPE LINE OF ty_id_range,
           lt_dokil    TYPE zif_abapgit_definitions=>ty_dokil_tt.
 
     FIELD-SYMBOLS: <ls_dokil> LIKE LINE OF lt_dokil.
@@ -90,26 +127,24 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
     IF lines( it_dokil ) > 0.
 
       lt_dokil = it_dokil.
-
-      IF iv_main_lang_only = abap_true.
-        DELETE lt_dokil WHERE masterlang <> abap_true.
-      ENDIF.
+      filter_dokil(
+        EXPORTING
+          io_i18n_params    = io_i18n_params
+          iv_main_lang_only = iv_main_lang_only
+        CHANGING
+          ct_dokil          = lt_dokil ).
 
     ELSEIF iv_longtext_id IS NOT INITIAL.
-      IF iv_main_lang_only = abap_true.
-        SELECT * FROM dokil
-                 INTO TABLE lt_dokil
-                 WHERE id     = iv_longtext_id
-                 AND object LIKE lv_object ESCAPE '#'
-                 AND masterlang = abap_true
-                 ORDER BY PRIMARY KEY.
-      ELSE.
-        SELECT * FROM dokil
-                 INTO TABLE lt_dokil
-                 WHERE id     = iv_longtext_id
-                 AND object LIKE lv_object ESCAPE '#'
-                 ORDER BY PRIMARY KEY.
-      ENDIF.
+      ls_id_range-sign   = 'I'.
+      ls_id_range-option = 'EQ'.
+      ls_id_range-low    = iv_longtext_id.
+      INSERT ls_id_range INTO TABLE lt_id_range.
+
+      lt_dokil = select_dokil(
+        it_id_range       = lt_id_range
+        iv_object         = lv_object
+        io_i18n_params    = io_i18n_params
+        iv_main_lang_only = iv_main_lang_only ).
     ELSE.
 
       zcx_abapgit_exception=>raise( |serialize_longtexts parameter error| ).
@@ -150,6 +185,46 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
       INSERT ls_longtext INTO TABLE rt_longtexts.
 
     ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD select_dokil.
+
+    DATA: lv_main_language   TYPE sy-langu,
+          lt_language_filter TYPE zif_abapgit_environment=>ty_system_language_filter.
+
+    IF io_i18n_params IS BOUND AND io_i18n_params->ms_params-main_language_only = abap_true.
+      lv_main_language = io_i18n_params->ms_params-main_language.
+      SELECT * FROM dokil
+        INTO TABLE rt_dokil
+        WHERE id IN it_id_range
+          AND object LIKE iv_object ESCAPE '#'
+          AND langu = lv_main_language
+        ORDER BY PRIMARY KEY.
+    ELSEIF io_i18n_params IS BOUND.
+      lv_main_language = io_i18n_params->ms_params-main_language.
+      lt_language_filter = io_i18n_params->build_language_filter( ).
+      SELECT * FROM dokil
+        INTO TABLE rt_dokil
+        WHERE id IN it_id_range
+          AND object LIKE iv_object ESCAPE '#'
+          AND ( langu IN lt_language_filter OR langu = lv_main_language )
+        ORDER BY PRIMARY KEY.
+    ELSEIF iv_main_lang_only = abap_true.
+      SELECT * FROM dokil
+        INTO TABLE rt_dokil
+        WHERE id IN it_id_range
+          AND object LIKE iv_object ESCAPE '#'
+          AND masterlang = abap_true
+        ORDER BY PRIMARY KEY.
+    ELSE.
+      SELECT * FROM dokil
+        INTO TABLE rt_dokil
+        WHERE id IN it_id_range
+          AND object LIKE iv_object ESCAPE '#'
+        ORDER BY PRIMARY KEY.
+    ENDIF.
 
   ENDMETHOD.
 
@@ -443,10 +518,10 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
 
   METHOD zif_abapgit_longtexts~serialize.
 
-    rt_longtexts = read( iv_object_name    = iv_object_name
-                         iv_longtext_id    = iv_longtext_id
-                         it_dokil          = it_dokil
-                         iv_main_lang_only = io_i18n_params->ms_params-main_language_only ).
+    rt_longtexts = read( iv_object_name = iv_object_name
+                         iv_longtext_id = iv_longtext_id
+                         it_dokil       = it_dokil
+                         io_i18n_params = io_i18n_params ).
 
     IF rt_longtexts IS SUPPLIED.
       RETURN.
@@ -509,14 +584,12 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
   METHOD zif_abapgit_longtexts~serialize_multiple.
 
     TYPES:
-      ty_id_range TYPE RANGE OF dokil-id,
       BEGIN OF ty_group,
         object   TYPE dokil-object,
         id_range TYPE ty_id_range,
       END OF ty_group.
 
     DATA: lt_groups    TYPE STANDARD TABLE OF ty_group WITH DEFAULT KEY,
-          lt_id_range  TYPE ty_id_range,
           ls_id_range  TYPE LINE OF ty_id_range,
           lv_object    TYPE dokil-object,
           lt_dokil     TYPE zif_abapgit_definitions=>ty_dokil_tt,
@@ -558,24 +631,10 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
     ENDLOOP.
 
     LOOP AT lt_groups ASSIGNING <ls_group>.
-      CLEAR lt_dokil.
-      lv_object   = <ls_group>-object.
-      lt_id_range = <ls_group>-id_range.
-
-      IF io_i18n_params->ms_params-main_language_only = abap_true.
-        SELECT * FROM dokil
-          INTO TABLE lt_dokil
-          WHERE id IN lt_id_range
-            AND object LIKE lv_object ESCAPE '#'
-            AND masterlang = abap_true
-          ORDER BY PRIMARY KEY.
-      ELSE.
-        SELECT * FROM dokil
-          INTO TABLE lt_dokil
-          WHERE id IN lt_id_range
-            AND object LIKE lv_object ESCAPE '#'
-          ORDER BY PRIMARY KEY.
-      ENDIF.
+      lt_dokil = select_dokil(
+        it_id_range    = <ls_group>-id_range
+        iv_object      = <ls_group>-object
+        io_i18n_params = io_i18n_params ).
 
       APPEND LINES OF lt_dokil TO lt_dokil_all.
     ENDLOOP.
@@ -590,10 +649,10 @@ CLASS zcl_abapgit_longtexts IMPLEMENTATION.
 
     LOOP AT lt_split ASSIGNING <ls_split>.
       lt_longtexts = read(
-        iv_object_name    = iv_object_name
-        iv_longtext_id    = <ls_split>-id
-        it_dokil          = <ls_split>-dokil
-        iv_main_lang_only = io_i18n_params->ms_params-main_language_only ).
+        iv_object_name = iv_object_name
+        iv_longtext_id = <ls_split>-id
+        it_dokil       = <ls_split>-dokil
+        io_i18n_params = io_i18n_params ).
 
       ii_xml->add(
         iv_name = <ls_split>-name
