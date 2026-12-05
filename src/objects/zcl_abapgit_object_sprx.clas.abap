@@ -183,6 +183,7 @@ CLASS zcl_abapgit_object_sprx IMPLEMENTATION.
 
     rs_data = cl_proxy_db=>load(
       inactive               = abap_false
+      iterative              = abap_false
       ids                    = lt_ids
       generating_application = ls_hdr-gen_appl
       packages               = lt_packages ).
