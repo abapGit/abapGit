@@ -85,6 +85,11 @@ CLASS zcl_abapgit_services_repo DEFINITION
         !it_remote  TYPE zif_abapgit_git_definitions=>ty_files_tt
       RAISING
         zcx_abapgit_exception .
+    CLASS-METHODS is_customizing_selected
+      IMPORTING
+        !it_decision                   TYPE zif_abapgit_definitions=>ty_overwrite_tt
+      RETURNING
+        VALUE(rv_customizing_selected) TYPE abap_bool .
     CLASS-METHODS popup_decisions
       IMPORTING
         !ii_repo   TYPE REF TO zif_abapgit_repo
@@ -492,6 +497,35 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD is_customizing_selected.
+
+    DATA li_cts_api TYPE REF TO zif_abapgit_cts_api.
+
+    FIELD-SYMBOLS <ls_decision> LIKE LINE OF it_decision.
+
+    rv_customizing_selected = abap_true.
+
+    " Without table rows the request was set for logical customizing objects only, keep it
+    READ TABLE it_decision TRANSPORTING NO FIELDS WITH KEY obj_type = zif_abapgit_data_config=>c_data_type-tabu.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    li_cts_api = zcl_abapgit_factory=>get_cts_api( ).
+
+    " The request stays if a table or a logical customizing object is selected
+    LOOP AT it_decision ASSIGNING <ls_decision> WHERE decision = zif_abapgit_definitions=>c_yes.
+      IF <ls_decision>-obj_type = zif_abapgit_data_config=>c_data_type-tabu
+          OR li_cts_api->is_object_type_customizing( <ls_decision>-obj_type ) = abap_true.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+
+    rv_customizing_selected = abap_false.
+
+  ENDMETHOD.
+
+
   METHOD popup_decisions.
 
     DATA:
@@ -548,6 +582,10 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
     IF cs_checks-transport-required = abap_true AND cs_checks-transport-transport IS INITIAL.
       cs_checks-transport-transport =
         zcl_abapgit_ui_factory=>get_popups( )->popup_transport_request( cs_checks-transport-type ).
+    ENDIF.
+
+    IF cs_checks-customizing-required = abap_true.
+      cs_checks-customizing-required = is_customizing_selected( lt_decision ).
     ENDIF.
 
     IF cs_checks-customizing-required = abap_true AND cs_checks-customizing-transport IS INITIAL.

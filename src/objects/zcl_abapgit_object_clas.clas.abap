@@ -778,8 +778,7 @@ CLASS zcl_abapgit_object_clas IMPLEMENTATION.
     ENDIF.
 
     " Table d010tinf stores info. on languages in which program is maintained
-    " Select all active translations of program texts
-    " Skip main language - it was already serialized
+    " Select all active languages of program texts, including main language
     lt_language_filter = mo_i18n_params->build_language_filter( ).
 
     SELECT DISTINCT language
@@ -787,16 +786,19 @@ CLASS zcl_abapgit_object_clas IMPLEMENTATION.
       FROM d010tinf
       WHERE r3state  = 'A'
         AND prog     = mv_classpool_name
-        AND language IN lt_language_filter
-        AND language <> mv_language
+        AND ( language IN lt_language_filter OR language = mv_language )
       ORDER BY language.
 
     ii_xml->add( iv_name = 'VSEOCLASS'
                  ig_data = ls_vseoclass ).
 
-    lt_tpool = serialize_tpool(
-      ii_xml     = ii_xml
-      iv_clsname = ls_clskey-clsname ).
+    READ TABLE lt_langu_additional WITH KEY table_line = mv_language TRANSPORTING NO FIELDS.
+    IF sy-subrc = 0.
+      DELETE lt_langu_additional INDEX sy-tabix.
+      lt_tpool = serialize_tpool(
+        ii_xml     = ii_xml
+        iv_clsname = ls_clskey-clsname ).
+    ENDIF.
 
     IF mo_i18n_params->is_lxe_applicable( ) = abap_false.
       serialize_tpool_i18n(
