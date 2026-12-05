@@ -41,6 +41,7 @@ test("an error after initialization shows the banner again, with message and lin
   assert.equal(banner.firstChild, icon);
   assert.equal(banner.textContent, " JavaScript error: TypeError: x is undefined (common.js:1234), please log an issue");
 });
+
 test("successful initialization hides the banner and writes nothing to the footer", () => {
   const written = [];
   const { context, banner } = page({ "debug-output": { appendChild(child) { written.push(child); } } });
@@ -48,6 +49,7 @@ test("successful initialization hides the banner and writes nothing to the foote
   assert.equal(banner.style.display, "none");
   assert.deepEqual(written, []);
 });
+
 test("an error during initialization shows the banner at once, without the css delay", () => {
   const { banner, error } = page();
   error("TypeError: x is undefined", "file:///C:/Users/me/AppData/Local/SAP/abapGit/js/common.js", 1234);
