@@ -71,6 +71,12 @@ CLASS zcl_abapgit_objects_super DEFINITION
         !it_dokil       TYPE zif_abapgit_definitions=>ty_dokil_tt OPTIONAL
       RAISING
         zcx_abapgit_exception .
+    METHODS serialize_longtexts_multiple
+      IMPORTING
+        !ii_xml          TYPE REF TO zif_abapgit_xml_output
+        !it_longtext_ids TYPE zif_abapgit_longtexts=>ty_longtext_ids
+      RAISING
+        zcx_abapgit_exception .
     METHODS deserialize_longtexts
       IMPORTING
         !ii_xml           TYPE REF TO zif_abapgit_xml_input
@@ -390,6 +396,17 @@ CLASS zcl_abapgit_objects_super IMPLEMENTATION.
       iv_longtext_id   = iv_longtext_id
       it_dokil         = it_dokil
       io_files         = mo_files ).
+  ENDMETHOD.
+
+
+  METHOD serialize_longtexts_multiple.
+
+    zcl_abapgit_factory=>get_longtexts( )->serialize_multiple(
+      iv_object_name  = ms_item-obj_name
+      it_longtext_ids = it_longtext_ids
+      io_i18n_params  = mo_i18n_params
+      ii_xml          = ii_xml ).
+
   ENDMETHOD.
 
 
