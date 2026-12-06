@@ -59,7 +59,17 @@ CLASS zcl_abapgit_objects_program DEFINITION
     TYPES:
       ty_varikey_tt        TYPE STANDARD TABLE OF rsvarkey WITH DEFAULT KEY,
       ty_vari_dynnr_tt     TYPE STANDARD TABLE OF rsdynnr WITH DEFAULT KEY,
-      ty_vari_value_tt     TYPE STANDARD TABLE OF rsparamsl_255 WITH DEFAULT KEY,
+      " Local string values avoid depending on the newer RSPARAMS_L structure.
+      BEGIN OF ty_vari_value,
+        selname TYPE rsparamsl_255-selname,
+        kind    TYPE rsparamsl_255-kind,
+        sign    TYPE rsparamsl_255-sign,
+        option  TYPE rsparamsl_255-option,
+        low     TYPE string,
+        high    TYPE string,
+      END OF ty_vari_value,
+      ty_vari_value_tt     TYPE STANDARD TABLE OF ty_vari_value WITH DEFAULT KEY,
+      ty_vari_value_255_tt TYPE STANDARD TABLE OF rsparamsl_255 WITH DEFAULT KEY,
       ty_vari_text_crea_tt TYPE STANDARD TABLE OF varit WITH DEFAULT KEY,
       ty_vari_object_tt    TYPE STANDARD TABLE OF vanz WITH DEFAULT KEY.
     TYPES:
@@ -350,33 +360,84 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
 
   METHOD create_vari.
 
-    CALL FUNCTION 'RS_CREATE_VARIANT_255'
+    DATA: lv_long_values TYPE abap_bool,
+          lv_function    TYPE funcname,
+          lt_values_255  TYPE ty_vari_value_255_tt,
+          ls_value_255   LIKE LINE OF lt_values_255.
+
+    FIELD-SYMBOLS <ls_value> LIKE LINE OF it_values.
+
+    CALL FUNCTION 'FUNCTION_EXISTS'
       EXPORTING
-        curr_report    = is_varid-report
-        curr_variant   = is_varid-variant
-        vari_desc      = is_varid
-      TABLES
-        vari_contents  = it_values
-        vari_text      = it_texts
-        vscreens       = it_screens
+        funcname           = 'RS_CREATE_VARIANT_L'
       EXCEPTIONS
-        variant_exists = 0
-        OTHERS         = 1.
+        function_not_exist = 1
+        OTHERS             = 2.
+    lv_long_values = boolc( sy-subrc = 0 ).
+
+    IF lv_long_values = abap_true.
+      lv_function = 'RS_CREATE_VARIANT_L'.
+      CALL FUNCTION lv_function
+        EXPORTING
+          curr_report    = is_varid-report
+          curr_variant   = is_varid-variant
+          vari_desc      = is_varid
+        TABLES
+          vari_contents  = it_values
+          vari_text      = it_texts
+          vscreens       = it_screens
+        EXCEPTIONS
+          variant_exists = 0
+          OTHERS         = 1.
+    ELSE.
+      LOOP AT it_values ASSIGNING <ls_value>.
+        MOVE-CORRESPONDING <ls_value> TO ls_value_255.
+        APPEND ls_value_255 TO lt_values_255.
+      ENDLOOP.
+
+      CALL FUNCTION 'RS_CREATE_VARIANT_255'
+        EXPORTING
+          curr_report    = is_varid-report
+          curr_variant   = is_varid-variant
+          vari_desc      = is_varid
+        TABLES
+          vari_contents  = lt_values_255
+          vari_text      = it_texts
+          vscreens       = it_screens
+        EXCEPTIONS
+          variant_exists = 0
+          OTHERS         = 1.
+    ENDIF.
     IF sy-subrc <> 0.
       zcx_abapgit_exception=>raise_t100( ).
     ENDIF.
 
-    CALL FUNCTION 'RS_CHANGE_CREATED_VARIANT_255'
-      EXPORTING
-        curr_report   = is_varid-report
-        curr_variant  = is_varid-variant
-        vari_desc     = is_varid
-      TABLES
-        vari_contents = it_values
-        vari_text     = it_texts
-        objects       = it_objects
-      EXCEPTIONS
-        OTHERS        = 1.
+    IF lv_long_values = abap_true.
+      lv_function = 'RS_CHANGE_CREATED_VARIANT_L'.
+      CALL FUNCTION lv_function
+        EXPORTING
+          curr_report   = is_varid-report
+          curr_variant  = is_varid-variant
+          vari_desc     = is_varid
+        TABLES
+          vari_contents = it_values
+          vari_text     = it_texts
+          objects       = it_objects
+        EXCEPTIONS
+          OTHERS        = 1.
+    ELSE.
+      CALL FUNCTION 'RS_CHANGE_CREATED_VARIANT_255'
+        EXPORTING
+          curr_report   = is_varid-report
+          curr_variant  = is_varid-variant
+          vari_desc     = is_varid
+        TABLES
+          vari_contents = lt_values_255
+          vari_text     = it_texts
+          objects       = it_objects
+        EXCEPTIONS
+          OTHERS        = 1.
+    ENDIF.
     IF sy-subrc <> 0.
       zcx_abapgit_exception=>raise_t100( ).
     ENDIF.
@@ -964,7 +1025,12 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
   METHOD get_vari_data.
 
     DATA: lt_language_filter TYPE zif_abapgit_environment=>ty_system_language_filter,
-          ls_language_filter LIKE LINE OF lt_language_filter.
+          ls_language_filter LIKE LINE OF lt_language_filter,
+          lv_long_values     TYPE abap_bool,
+          lv_function        TYPE funcname,
+          lt_values_255      TYPE ty_vari_value_255_tt,
+          ls_value_255       LIKE LINE OF lt_values_255,
+          ls_value           TYPE ty_vari_value.
 
     CLEAR: es_varid,
            et_values,
@@ -1008,18 +1074,47 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
         AND langu IN lt_language_filter
       ORDER BY langu.
 
-    CALL FUNCTION 'RS_VARIANT_CONTENTS_255'
+    CALL FUNCTION 'FUNCTION_EXISTS'
       EXPORTING
-        report         = is_vari-report
-        variant        = is_vari-variant
-        execute_direct = abap_true
-      TABLES
-        valutab        = et_values
-        objects        = et_objects
+        funcname           = 'RS_VARIANT_CONTENTS_L'
       EXCEPTIONS
-        OTHERS         = 1.
+        function_not_exist = 1
+        OTHERS             = 2.
+    lv_long_values = boolc( sy-subrc = 0 ).
+
+    IF lv_long_values = abap_true.
+      lv_function = 'RS_VARIANT_CONTENTS_L'.
+      CALL FUNCTION lv_function
+        EXPORTING
+          report         = is_vari-report
+          variant        = is_vari-variant
+          execute_direct = abap_true
+        TABLES
+          valutab        = et_values
+          objects        = et_objects
+        EXCEPTIONS
+          OTHERS         = 1.
+    ELSE.
+      CALL FUNCTION 'RS_VARIANT_CONTENTS_255'
+        EXPORTING
+          report         = is_vari-report
+          variant        = is_vari-variant
+          execute_direct = abap_true
+        TABLES
+          valutab        = lt_values_255
+          objects        = et_objects
+        EXCEPTIONS
+          OTHERS         = 1.
+    ENDIF.
     IF sy-subrc <> 0.
       zcx_abapgit_exception=>raise_t100( ).
+    ENDIF.
+
+    IF lv_long_values = abap_false.
+      LOOP AT lt_values_255 INTO ls_value_255.
+        MOVE-CORRESPONDING ls_value_255 TO ls_value.
+        APPEND ls_value TO et_values.
+      ENDLOOP.
     ENDIF.
 
     " reproducible order
