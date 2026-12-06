@@ -607,11 +607,13 @@ CLASS zcl_abapgit_object_clas IMPLEMENTATION.
 
   METHOD serialize_docu.
 
-    DATA: lt_lines      TYPE tlinetab,
-          lv_object     TYPE dokhl-object,
-          lv_langu      TYPE sy-langu,
-          lt_i18n_lines TYPE zif_abapgit_lang_definitions=>ty_i18n_lines,
-          ls_i18n_lines TYPE zif_abapgit_lang_definitions=>ty_i18n_line.
+    DATA: lt_lines        TYPE tlinetab,
+          lv_object       TYPE dokhl-object,
+          lv_langu        TYPE sy-langu,
+          lt_i18n_lines   TYPE zif_abapgit_lang_definitions=>ty_i18n_lines,
+          ls_i18n_lines   TYPE zif_abapgit_lang_definitions=>ty_i18n_line,
+          lt_longtext_ids TYPE zif_abapgit_longtexts=>ty_longtext_ids,
+          ls_longtext_id  LIKE LINE OF lt_longtext_ids.
 
     lv_object = iv_clsname.
 
@@ -646,25 +648,25 @@ CLASS zcl_abapgit_object_clas IMPLEMENTATION.
     ii_xml->add( iv_name = 'I18N_LINES'
                  ig_data = lt_i18n_lines ).
 
-    serialize_longtexts(
-      ii_xml           = ii_xml
-      iv_longtext_name = c_longtext_name-attributes
-      iv_longtext_id   = c_longtext_id-attributes ).
+    ls_longtext_id-id   = c_longtext_id-attributes.
+    ls_longtext_id-name = c_longtext_name-attributes.
+    APPEND ls_longtext_id TO lt_longtext_ids.
 
-    serialize_longtexts(
-      ii_xml           = ii_xml
-      iv_longtext_name = c_longtext_name-methods
-      iv_longtext_id   = c_longtext_id-methods ).
+    ls_longtext_id-id   = c_longtext_id-methods.
+    ls_longtext_id-name = c_longtext_name-methods.
+    APPEND ls_longtext_id TO lt_longtext_ids.
 
-    serialize_longtexts(
-      ii_xml           = ii_xml
-      iv_longtext_name = c_longtext_name-events
-      iv_longtext_id   = c_longtext_id-events ).
+    ls_longtext_id-id   = c_longtext_id-events.
+    ls_longtext_id-name = c_longtext_name-events.
+    APPEND ls_longtext_id TO lt_longtext_ids.
 
-    serialize_longtexts(
-      ii_xml           = ii_xml
-      iv_longtext_name = c_longtext_name-types
-      iv_longtext_id   = c_longtext_id-types ).
+    ls_longtext_id-id   = c_longtext_id-types.
+    ls_longtext_id-name = c_longtext_name-types.
+    APPEND ls_longtext_id TO lt_longtext_ids.
+
+    serialize_longtexts_multiple(
+      ii_xml          = ii_xml
+      it_longtext_ids = lt_longtext_ids ).
 
   ENDMETHOD.
 
@@ -778,8 +780,7 @@ CLASS zcl_abapgit_object_clas IMPLEMENTATION.
     ENDIF.
 
     " Table d010tinf stores info. on languages in which program is maintained
-    " Select all active translations of program texts
-    " Skip main language - it was already serialized
+    " Select all active languages of program texts, including main language
     lt_language_filter = mo_i18n_params->build_language_filter( ).
 
     SELECT DISTINCT language
@@ -787,16 +788,19 @@ CLASS zcl_abapgit_object_clas IMPLEMENTATION.
       FROM d010tinf
       WHERE r3state  = 'A'
         AND prog     = mv_classpool_name
-        AND language IN lt_language_filter
-        AND language <> mv_language
+        AND ( language IN lt_language_filter OR language = mv_language )
       ORDER BY language.
 
     ii_xml->add( iv_name = 'VSEOCLASS'
                  ig_data = ls_vseoclass ).
 
-    lt_tpool = serialize_tpool(
-      ii_xml     = ii_xml
-      iv_clsname = ls_clskey-clsname ).
+    READ TABLE lt_langu_additional WITH KEY table_line = mv_language TRANSPORTING NO FIELDS.
+    IF sy-subrc = 0.
+      DELETE lt_langu_additional INDEX sy-tabix.
+      lt_tpool = serialize_tpool(
+        ii_xml     = ii_xml
+        iv_clsname = ls_clskey-clsname ).
+    ENDIF.
 
     IF mo_i18n_params->is_lxe_applicable( ) = abap_false.
       serialize_tpool_i18n(
