@@ -47,6 +47,7 @@ CLASS zcl_abapgit_gui_page_pull DEFINITION
     DATA mi_obj_filter TYPE REF TO zif_abapgit_object_filter .
     DATA mo_form_data TYPE REF TO zcl_abapgit_string_map .
     DATA ms_checks TYPE zif_abapgit_definitions=>ty_deserialize_checks .
+    DATA mv_preset_done TYPE abap_bool .
 
     METHODS pull
       RAISING
@@ -215,6 +216,7 @@ CLASS zcl_abapgit_gui_page_pull IMPLEMENTATION.
     CASE ii_event->mv_action.
       WHEN c_action-refresh.
         mi_repo->refresh( ).
+        mv_preset_done = abap_false.
         rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
       WHEN c_action-choose_tr.
         choose_transport_request( ).
@@ -245,6 +247,10 @@ CLASS zcl_abapgit_gui_page_pull IMPLEMENTATION.
   METHOD zif_abapgit_gui_renderable~render.
 
     DATA li_pull TYPE REF TO zif_abapgit_repo_pull.
+    DATA lo_values TYPE REF TO zcl_abapgit_string_map.
+    DATA lv_name TYPE string.
+
+    FIELD-SYMBOLS <ls_overwrite> LIKE LINE OF ms_checks-overwrite.
 
     register_handlers( ).
 
@@ -259,7 +265,22 @@ CLASS zcl_abapgit_gui_page_pull IMPLEMENTATION.
         'There is nothing to pull. The local state completely matches the remote repository.' ).
     ENDIF.
 
-    ri_html->add( form( )->render( mo_form_data ) ).
+    " Start with the decisions preset by the exit checked (not kept in the form data, so unchecking still works)
+    CREATE OBJECT lo_values.
+    lo_values->merge( mo_form_data ).
+    IF mv_preset_done = abap_false.
+      LOOP AT ms_checks-overwrite ASSIGNING <ls_overwrite> WHERE decision = zif_abapgit_definitions=>c_yes.
+        lv_name = |{ <ls_overwrite>-obj_type }-{ <ls_overwrite>-obj_name }|.
+        IF mo_form_data->has( lv_name ) = abap_false.
+          lo_values->set(
+            iv_key = lv_name
+            iv_val = 'on' ).
+        ENDIF.
+      ENDLOOP.
+      mv_preset_done = abap_true.
+    ENDIF.
+
+    ri_html->add( form( )->render( lo_values ) ).
 
     ri_html->add( '</div>' ).
 
