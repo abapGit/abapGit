@@ -18,6 +18,7 @@ INTERFACE zif_abapgit_data_deserializer
     IMPORTING
       !ii_repo         TYPE REF TO zif_abapgit_repo
       !ii_config       TYPE REF TO zif_abapgit_data_config
+      !it_overwrite    TYPE zif_abapgit_definitions=>ty_overwrite_tt
     RETURNING
       VALUE(rs_checks) TYPE zif_abapgit_definitions=>ty_deserialize_checks-customizing
     RAISING
