@@ -146,6 +146,7 @@ CLASS lcl_password_dialog IMPLEMENTATION.
 
     CASE iv_ucomm.
       WHEN 'OK'. " Enter
+        p_user = shift_right( p_user ).
         IF p_user IS INITIAL OR p_pass IS INITIAL.
           " Empty credentials cannot be used for authentication, and returning them
           " is indistinguishable from cancelling the popup. The error message keeps
