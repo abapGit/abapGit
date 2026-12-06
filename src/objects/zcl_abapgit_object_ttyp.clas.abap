@@ -12,11 +12,50 @@ CLASS zcl_abapgit_object_ttyp DEFINITION PUBLIC INHERITING FROM zcl_abapgit_obje
       END OF ty_extra.
 
     CONSTANTS c_longtext_id_ttyp TYPE dokil-id VALUE 'TT'.
+
+    METHODS needs_accumulate
+      IMPORTING
+        is_dd40v        TYPE dd40v
+      RETURNING
+        VALUE(rv_needs) TYPE abap_bool.
 ENDCLASS.
 
 
 
 CLASS zcl_abapgit_object_ttyp IMPLEMENTATION.
+
+
+  METHOD needs_accumulate.
+
+    " Active DD40L already persists rowkind/datatype/leng/decimals for standard
+    " structure, table type, reference, and direct built-in rowtypes.
+    " Only ranges, elementary data-element rowtypes, or legacy entries with
+    " initial datatype need DD_INT_TTYP_ACCUMULATE.
+    IF is_dd40v-ttypkind IS NOT INITIAL.
+      rv_needs = abap_true.
+      RETURN.
+    ENDIF.
+
+    CASE is_dd40v-rowkind.
+      WHEN 'S'.
+        rv_needs = boolc( is_dd40v-datatype <> 'STRU'
+          OR is_dd40v-leng IS NOT INITIAL
+          OR is_dd40v-decimals IS NOT INITIAL ).
+      WHEN 'L'.
+        rv_needs = boolc( is_dd40v-datatype <> 'TTYP'
+          OR is_dd40v-leng IS NOT INITIAL
+          OR is_dd40v-decimals IS NOT INITIAL ).
+      WHEN 'R'.
+        rv_needs = boolc( is_dd40v-datatype <> 'REF'
+          OR ( is_dd40v-reftype <> 'B'
+            AND ( is_dd40v-leng IS NOT INITIAL OR is_dd40v-decimals IS NOT INITIAL ) ) ).
+      WHEN space.
+        rv_needs = boolc( is_dd40v-rowtype IS NOT INITIAL ).
+      WHEN OTHERS.
+        rv_needs = abap_true.
+    ENDCASE.
+
+  ENDMETHOD.
 
 
   METHOD zif_abapgit_object~changed_by.
@@ -180,38 +219,64 @@ CLASS zcl_abapgit_object_ttyp IMPLEMENTATION.
 
   METHOD zif_abapgit_object~serialize.
 
-    DATA: lv_name  TYPE ddobjname,
-          lv_state TYPE ddgotstate,
-          lt_dd42v TYPE dd42v_tab,
-          lt_dd43v TYPE dd43v_tab,
-          ls_extra TYPE ty_extra,
-          ls_dd40v TYPE dd40v.
+    CONSTANTS lc_no_log TYPE sy-tabix VALUE -2.
+
+    DATA: lv_name      TYPE dd40l-typename,
+          ls_get_state TYPE dcttypget,
+          ls_got_state TYPE dcttypget,
+          lv_withtext  TYPE ddrefstruc-bool,
+          lt_dd42v     TYPE dd42v_tab,
+          lt_dd43v     TYPE dd43v_tab,
+          ls_extra     TYPE ty_extra,
+          ls_dd40v     TYPE dd40v.
 
     FIELD-SYMBOLS <lg_field> TYPE any.
 
     lv_name = ms_item-obj_name.
+    ls_get_state-tthd = 'A'.
+    ls_get_state-ttkf = 'A'.
+    IF mv_language IS NOT INITIAL.
+      lv_withtext = abap_true.
+    ENDIF.
 
-    CALL FUNCTION 'DDIF_TTYP_GET'
+    CALL FUNCTION 'DD_TTYP_GET'
       EXPORTING
-        name          = lv_name
-        state         = 'A'
+        ttyp_name     = lv_name
+        get_state     = ls_get_state
         langu         = mv_language
+        prid          = lc_no_log
+        withtext      = lv_withtext
       IMPORTING
-        gotstate      = lv_state
-        dd40v_wa      = ls_dd40v
+        dd40v_wa_a    = ls_dd40v
+        got_state     = ls_got_state
       TABLES
-        dd42v_tab     = lt_dd42v
-        dd43v_tab     = lt_dd43v
+        dd42v_tab_a   = lt_dd42v
+        dd43v_tab_a   = lt_dd43v
       EXCEPTIONS
-        illegal_input = 1
-        OTHERS        = 2.
+        illegal_value = 1
+        op_failure    = 2
+        OTHERS        = 3.
 
     IF sy-subrc <> 0.
       zcx_abapgit_exception=>raise_t100( ).
     ENDIF.
 
-    IF ls_dd40v IS INITIAL OR lv_state <> 'A'.
+    IF ls_dd40v IS INITIAL OR ls_got_state-tthd <> 'A'.
       RETURN.
+    ENDIF.
+
+    IF ls_dd40v-keyfdcount = 0.
+      CLEAR lt_dd42v.
+    ENDIF.
+
+    IF needs_accumulate( ls_dd40v ) = abap_true.
+      CALL FUNCTION 'DD_INT_TTYP_ACCUMULATE'
+        EXPORTING
+          prid     = lc_no_log
+        CHANGING
+          dd40v_wa = ls_dd40v
+        EXCEPTIONS
+          OTHERS   = 1 ##SUBRC_OK.
     ENDIF.
 
     CLEAR: ls_dd40v-as4user,
