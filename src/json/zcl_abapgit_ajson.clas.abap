@@ -267,9 +267,9 @@ CLASS zcl_abapgit_ajson IMPLEMENTATION.
 
     CREATE OBJECT lo_new_instance
       EXPORTING
-        iv_to_abap_corresponding_only = me->zif_abapgit_ajson~opts( )-to_abap_corresponding_only
-        iv_format_datetime            = me->zif_abapgit_ajson~opts( )-format_datetime
-        iv_keep_item_order            = me->zif_abapgit_ajson~opts( )-keep_item_order.
+        iv_to_abap_corresponding_only = zif_abapgit_ajson~opts( )-to_abap_corresponding_only
+        iv_format_datetime            = zif_abapgit_ajson~opts( )-format_datetime
+        iv_keep_item_order            = zif_abapgit_ajson~opts( )-keep_item_order.
 
     lo_new_instance->mt_json_tree = me->mt_json_tree.
     ri_json = lo_new_instance.
@@ -309,9 +309,9 @@ CLASS zcl_abapgit_ajson IMPLEMENTATION.
 
     CREATE OBJECT lo_new_instance
       EXPORTING
-        iv_to_abap_corresponding_only = me->zif_abapgit_ajson~opts( )-to_abap_corresponding_only
-        iv_format_datetime            = me->zif_abapgit_ajson~opts( )-format_datetime
-        iv_keep_item_order            = me->zif_abapgit_ajson~opts( )-keep_item_order.
+        iv_to_abap_corresponding_only = zif_abapgit_ajson~opts( )-to_abap_corresponding_only
+        iv_format_datetime            = zif_abapgit_ajson~opts( )-format_datetime
+        iv_keep_item_order            = zif_abapgit_ajson~opts( )-keep_item_order.
 
     CREATE OBJECT lo_mutator_queue.
     lo_mutator_queue->add( lcl_filter_runner=>new( ii_filter ) ).
@@ -492,9 +492,9 @@ CLASS zcl_abapgit_ajson IMPLEMENTATION.
 
     CREATE OBJECT lo_new_instance
       EXPORTING
-        iv_to_abap_corresponding_only = me->zif_abapgit_ajson~opts( )-to_abap_corresponding_only
-        iv_format_datetime            = me->zif_abapgit_ajson~opts( )-format_datetime
-        iv_keep_item_order            = me->zif_abapgit_ajson~opts( )-keep_item_order.
+        iv_to_abap_corresponding_only = zif_abapgit_ajson~opts( )-to_abap_corresponding_only
+        iv_format_datetime            = zif_abapgit_ajson~opts( )-format_datetime
+        iv_keep_item_order            = zif_abapgit_ajson~opts( )-keep_item_order.
 
     CREATE OBJECT lo_mutator_queue.
     lo_mutator_queue->add( lcl_mapper_runner=>new( ii_mapper ) ).
