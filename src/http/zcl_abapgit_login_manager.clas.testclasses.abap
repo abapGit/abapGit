@@ -54,6 +54,7 @@ CLASS ltcl_login_manager IMPLEMENTATION.
       exp = 'Basic QWxhZGRpbjpPcGVuU2VzYW1l' ).
 
   ENDMETHOD.
+
   METHOD trailing_blank_username.
 
     DATA lv_auth TYPE string.
