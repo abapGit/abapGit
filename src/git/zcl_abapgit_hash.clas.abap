@@ -72,8 +72,7 @@ CLASS zcl_abapgit_hash IMPLEMENTATION.
 
     " Largest safe block for signed TYPE i after both sums have been reduced.
     CONSTANTS lc_block_size TYPE i VALUE 3854.
-    CONSTANTS: lc_adler TYPE i VALUE 65521,
-               lc_max_b TYPE i VALUE 1800000000.
+    CONSTANTS lc_adler TYPE i VALUE 65521.
 
     DATA: lv_index TYPE i,
           lv_a     TYPE i VALUE 1,

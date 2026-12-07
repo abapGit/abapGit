@@ -39,8 +39,7 @@ CLASS ltcl_test IMPLEMENTATION.
 
     DATA:
       lv_length TYPE i,
-      lv_take   TYPE i,
-      lv_first  TYPE i.
+      lv_take   TYPE i.
 
     " Repeat the same seed up to the requested size before starting the timer.
     rv_result  = lc_seed.
