@@ -1208,7 +1208,7 @@ CLASS ltcl_reader_test IMPLEMENTATION.
 
   METHOD slice.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
 
     CREATE OBJECT lo_nodes.
@@ -1236,7 +1236,7 @@ CLASS ltcl_reader_test IMPLEMENTATION.
 
 
     lo_cut = zcl_abapgit_ajson=>parse( ltcl_parser_test=>sample_json( ) ).
-    lo_cut ?= lo_cut->zif_abapgit_ajson~slice( '/issues' ).
+    lo_cut = lo_cut->slice( '/issues' ).
     cl_abap_unit_assert=>assert_equals(
       act = lo_cut->mt_json_tree
       exp = lo_nodes->sorted( ) ).
@@ -1275,7 +1275,7 @@ CLASS ltcl_reader_test IMPLEMENTATION.
     lo_nodes->add( '/issues/2/       |filename |str    |./zxxx.prog.abap        |  |0' ).
 
     lo_cut = zcl_abapgit_ajson=>parse( ltcl_parser_test=>sample_json( ) ).
-    lo_cut ?= lo_cut->zif_abapgit_ajson~slice( '/' ).
+    lo_cut = lo_cut->slice( '/' ).
     cl_abap_unit_assert=>assert_equals(
       act = lo_cut->mt_json_tree
       exp = lo_nodes->sorted( ) ).
@@ -1288,7 +1288,7 @@ CLASS ltcl_reader_test IMPLEMENTATION.
     lo_nodes->add( '/ |col      |num    |21                      | |0' ).
 
     lo_cut = zcl_abapgit_ajson=>parse( ltcl_parser_test=>sample_json( ) ).
-    lo_cut ?= lo_cut->zif_abapgit_ajson~slice( '/issues/2/start/' ).
+    lo_cut = lo_cut->slice( '/issues/2/start/' ).
     cl_abap_unit_assert=>assert_equals(
       act = lo_cut->mt_json_tree
       exp = lo_nodes->sorted( ) ).
@@ -2457,7 +2457,7 @@ CLASS ltcl_json_to_abap IMPLEMENTATION.
     CREATE OBJECT lo_cut.
     lo_cut->mt_json_tree = lo_nodes->mt_nodes.
 
-    lo_cut->to_abap(
+    lo_cut->zif_abapgit_ajson~to_abap(
       EXPORTING
         iv_corresponding = abap_true
       IMPORTING
@@ -2468,7 +2468,7 @@ CLASS ltcl_json_to_abap IMPLEMENTATION.
       exp = ls_exp ).
 
     CLEAR ls_act.
-    li_json = lo_cut->to_abap_corresponding_only( ).
+    li_json = lo_cut->zif_abapgit_ajson~to_abap_corresponding_only( ).
     li_json->to_abap( IMPORTING ev_container = ls_act ).
     cl_abap_unit_assert=>assert_equals(
       act = ls_act
@@ -2496,7 +2496,7 @@ CLASS ltcl_json_to_abap IMPLEMENTATION.
     lo_cut->mt_json_tree = lo_nodes->mt_nodes.
 
     TRY.
-        lo_cut->to_abap( IMPORTING ev_container = ls_act ).
+        lo_cut->zif_abapgit_ajson~to_abap( IMPORTING ev_container = ls_act ).
 
         cl_abap_unit_assert=>fail( ).
       CATCH zcx_abapgit_ajson_error INTO lx.
@@ -2516,7 +2516,7 @@ CLASS ltcl_json_to_abap IMPLEMENTATION.
 
     DATA lt_foo_bar TYPE STANDARD TABLE OF ty_foo_bar.
     DATA ls_foo_bar LIKE LINE OF lt_foo_bar.
-    DATA lo_ajson TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_ajson TYPE REF TO zif_abapgit_ajson.
     DATA lv_json TYPE string.
 
     lv_json =
@@ -2549,7 +2549,7 @@ CLASS ltcl_json_to_abap IMPLEMENTATION.
 
     DATA lt_foo_bar TYPE STANDARD TABLE OF ty_foo_bar WITH NON-UNIQUE KEY foo.
     DATA ls_foo_bar LIKE LINE OF lt_foo_bar.
-    DATA lo_ajson TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_ajson TYPE REF TO zif_abapgit_ajson.
     DATA lv_json TYPE string.
 
     lv_json =
@@ -2582,7 +2582,7 @@ CLASS ltcl_json_to_abap IMPLEMENTATION.
 
     DATA lt_foo_bar TYPE SORTED TABLE OF ty_foo_bar WITH NON-UNIQUE KEY foo.
     DATA ls_foo_bar LIKE LINE OF lt_foo_bar.
-    DATA lo_ajson TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_ajson TYPE REF TO zif_abapgit_ajson.
     DATA lv_json TYPE string.
 
     lv_json =
@@ -2615,7 +2615,7 @@ CLASS ltcl_json_to_abap IMPLEMENTATION.
 
     DATA lt_foo_bar TYPE SORTED TABLE OF ty_foo_bar WITH UNIQUE KEY foo.
     DATA ls_foo_bar LIKE LINE OF lt_foo_bar.
-    DATA lo_ajson TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_ajson TYPE REF TO zif_abapgit_ajson.
     DATA lv_json TYPE string.
 
     lv_json =
@@ -2648,7 +2648,7 @@ CLASS ltcl_json_to_abap IMPLEMENTATION.
 
     DATA lt_foo_bar TYPE HASHED TABLE OF ty_foo_bar WITH UNIQUE KEY foo.
     DATA ls_foo_bar LIKE LINE OF lt_foo_bar.
-    DATA lo_ajson TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_ajson TYPE REF TO zif_abapgit_ajson.
     DATA lv_json TYPE string.
 
     lv_json =
@@ -2724,7 +2724,7 @@ CLASS ltcl_writer_test DEFINITION FINAL
 
     METHODS set_with_type_slice
       IMPORTING
-        io_json_in  TYPE REF TO zcl_abapgit_ajson
+        io_json_in  TYPE REF TO zif_abapgit_ajson
         io_json_out TYPE REF TO zif_abapgit_ajson
         iv_path     TYPE string
       RAISING
@@ -2741,7 +2741,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
+    lo_cut ?= zcl_abapgit_ajson=>new( ).
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |     ||1' ).
@@ -2771,7 +2771,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
+    lo_cut ?= zcl_abapgit_ajson=>new( ).
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |     ||1' ).
@@ -2801,7 +2801,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
+    lo_cut ?= zcl_abapgit_ajson=>new( ).
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |     ||1' ).
@@ -2850,8 +2850,8 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
     DATA li_writer TYPE REF TO zif_abapgit_ajson.
 
-    lo_src = zcl_abapgit_ajson=>create_empty( ).
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
+    lo_src ?= zcl_abapgit_ajson=>new( ).
+    lo_cut ?= zcl_abapgit_ajson=>new( ).
     li_writer = lo_cut.
 
     " Prepare source
@@ -2916,11 +2916,9 @@ CLASS ltcl_writer_test IMPLEMENTATION.
   METHOD set_value.
 
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
     " Prepare source
     CREATE OBJECT lo_nodes.
@@ -2929,13 +2927,13 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes->add( '/x/     |b     |str    |abc  ||0' ).
     lo_nodes->add( '/x/     |c     |num    |10   ||0' ).
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/x/b'
       iv_val  = 'abc' ).
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/x/c'
       iv_val  = 10 ).
-    li_writer->set( " ignore empty
+    lo_cut->set( " ignore empty
       iv_path = '/x/d'
       iv_val  = 0 ).
     cl_abap_unit_assert=>assert_equals(
@@ -2949,7 +2947,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
     DATA li_cut TYPE REF TO zif_abapgit_ajson.
 
-    li_cut = zcl_abapgit_ajson=>create_empty( ).
+    li_cut = zcl_abapgit_ajson=>new( ).
 
     CREATE OBJECT lo_nodes.
     lo_nodes->add( '        |      |object |     ||1' ).
@@ -2983,8 +2981,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
   METHOD set_obj.
 
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
 
     DATA:
       BEGIN OF ls_struc,
@@ -2993,8 +2990,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
         d TYPE d VALUE '20220401',
       END OF ls_struc.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
     " Prepare source
     CREATE OBJECT lo_nodes.
@@ -3004,7 +3000,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes->add( '/x/     |c     |num    |10         ||0' ).
     lo_nodes->add( '/x/     |d     |str    |2022-04-01 ||0' ).
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/x'
       iv_val  = ls_struc ).
     cl_abap_unit_assert=>assert_equals(
@@ -3017,7 +3013,6 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
     DATA lo_cut TYPE REF TO zif_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
 
     DATA:
       BEGIN OF ls_struc,
@@ -3029,8 +3024,8 @@ CLASS ltcl_writer_test IMPLEMENTATION.
         p(5)    TYPE p DECIMALS 2 VALUE '123.45',
       END OF ls_struc.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( )->format_datetime( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
+    lo_cut->format_datetime( ).
 
     " Prepare source
     CREATE OBJECT lo_nodes.
@@ -3042,7 +3037,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes->add( '/     |ts      |str    |2022-04-01T20:01:03Z ||0' ).
     lo_nodes->add( '/     |p       |num    |123.45     ||0' ).
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/'
       iv_val  = ls_struc ).
     cl_abap_unit_assert=>assert_equals(
@@ -3054,12 +3049,10 @@ CLASS ltcl_writer_test IMPLEMENTATION.
   METHOD set_tab.
 
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lt_tab TYPE string_table.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
     APPEND 'hello' TO lt_tab.
     APPEND 'world' TO lt_tab.
@@ -3071,7 +3064,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes->add( '/x/     |1     |str    |hello|1|0' ).
     lo_nodes->add( '/x/     |2     |str    |world|2|0' ).
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/x'
       iv_val  = lt_tab ).
     cl_abap_unit_assert=>assert_equals(
@@ -3083,12 +3076,10 @@ CLASS ltcl_writer_test IMPLEMENTATION.
   METHOD set_tab_hashed.
 
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lt_tab TYPE HASHED TABLE OF string WITH UNIQUE KEY table_line.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
     INSERT `hello` INTO TABLE lt_tab.
     INSERT `world` INTO TABLE lt_tab.
@@ -3100,7 +3091,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes->add( '/x/     |1     |str    |hello|1|0' ).
     lo_nodes->add( '/x/     |2     |str    |world|2|0' ).
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/x'
       iv_val  = lt_tab ).
     cl_abap_unit_assert=>assert_equals(
@@ -3127,7 +3118,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     DATA ls_tab TYPE ty_struct.
     DATA lt_tab TYPE ty_tab.
 
-    li_cut = zcl_abapgit_ajson=>create_empty( ).
+    li_cut = zcl_abapgit_ajson=>new( ).
 
     ls_tab-str = 'hello'.
     ls_tab-int = 123.
@@ -3162,13 +3153,11 @@ CLASS ltcl_writer_test IMPLEMENTATION.
   METHOD set_ref_to_data.
 
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lv_foo TYPE i.
     DATA lr_foo TYPE REF TO data.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
     CREATE OBJECT lo_nodes.
     lo_nodes->add( '        |      |num    |10         ||0' ).
@@ -3176,7 +3165,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lv_foo = 10.
     GET REFERENCE OF lv_foo INTO lr_foo.
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/'
       iv_val  = lr_foo ).
     cl_abap_unit_assert=>assert_equals(
@@ -3188,8 +3177,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
   METHOD set_ref_to_data_struct.
 
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lv_foo TYPE string.
 
     DATA:
@@ -3197,8 +3185,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
         r TYPE REF TO data,
       END OF ls_struc.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
     CREATE OBJECT lo_nodes.
     lo_nodes->add( '        |      |object |           ||1' ).
@@ -3207,7 +3194,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lv_foo = `abc`.
     GET REFERENCE OF lv_foo INTO ls_struc-r.
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/'
       iv_val  = ls_struc ).
     cl_abap_unit_assert=>assert_equals(
@@ -3218,19 +3205,17 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD arrays.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
     " touch
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |     | |1' ).
     lo_nodes_exp->add( '/       |a     |array  |     | |0' ).
 
-    li_writer->touch_array( iv_path = '/a' ).
+    lo_cut->touch_array( iv_path = '/a' ).
 
     cl_abap_unit_assert=>assert_equals(
       act = lo_cut->mt_json_tree
@@ -3242,7 +3227,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes_exp->add( '/       |a     |array  |     | |1' ).
     lo_nodes_exp->add( '/a/     |1     |str    |hello|1|0' ).
 
-    li_writer->push(
+    lo_cut->push(
       iv_path = '/a'
       iv_val  = 'hello' ).
 
@@ -3263,7 +3248,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
         x TYPE string VALUE 'world',
       END OF ls_dummy.
 
-    li_writer->push(
+    lo_cut->push(
       iv_path = '/a'
       iv_val  = ls_dummy ).
 
@@ -3272,7 +3257,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
       exp = lo_nodes_exp->sorted( ) ).
 
     " re-touch
-    li_writer->touch_array( iv_path = '/a' ).
+    lo_cut->touch_array( iv_path = '/a' ).
 
     cl_abap_unit_assert=>assert_equals(
       act = lo_cut->mt_json_tree
@@ -3283,7 +3268,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes_exp->add( '        |      |object |     | |1' ).
     lo_nodes_exp->add( '/       |a     |array  |     | |0' ).
 
-    li_writer->touch_array(
+    lo_cut->touch_array(
       iv_path = '/a'
       iv_clear = abap_true ).
 
@@ -3299,10 +3284,10 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes_exp->add( '/a/1/   |x     |num    |123  | |0' ).
     lo_nodes_exp->add( '/a/     |2     |num    |234  |2|0' ).
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/a/1/x'
       iv_val  = 123 ).
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/a/2'
       iv_val  = 234 ).
 
@@ -3314,21 +3299,19 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD arrays_negative.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
-    li_writer->touch_array( iv_path = '/a' ).
-    li_writer->push(
+    lo_cut->touch_array( iv_path = '/a' ).
+    lo_cut->push(
       iv_path = '/a'
       iv_val = 123 ).
 
     " touch another node
     DATA lx TYPE REF TO zcx_abapgit_ajson_error.
     TRY.
-        li_writer->touch_array( iv_path = '/a/1' ).
+        lo_cut->touch_array( iv_path = '/a/1' ).
         cl_abap_unit_assert=>fail( ).
       CATCH zcx_abapgit_ajson_error INTO lx.
         cl_abap_unit_assert=>assert_equals(
@@ -3338,7 +3321,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
     " push to not array
     TRY.
-        li_writer->push(
+        lo_cut->push(
         iv_path = '/a/1'
         iv_val  = 123 ).
         cl_abap_unit_assert=>fail( ).
@@ -3350,7 +3333,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
     " push to not array
     TRY.
-        li_writer->push(
+        lo_cut->push(
         iv_path = '/x'
         iv_val  = 123 ).
         cl_abap_unit_assert=>fail( ).
@@ -3362,7 +3345,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
     " set array item with non-numeric key
     TRY.
-        li_writer->set(
+        lo_cut->set(
         iv_path = '/a/abc/x'
         iv_val  = 123 ).
         cl_abap_unit_assert=>fail( ).
@@ -3373,7 +3356,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     ENDTRY.
 
     TRY.
-        li_writer->set(
+        lo_cut->set(
         iv_path = '/a/abc'
         iv_val  = 123 ).
         cl_abap_unit_assert=>fail( ).
@@ -3385,7 +3368,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
     " set array item with zero key
     TRY.
-        li_writer->set(
+        lo_cut->set(
         iv_path = '/a/0'
         iv_val  = 123 ).
         cl_abap_unit_assert=>fail( ).
@@ -3400,23 +3383,21 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD root_assignment.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
     DATA:
       BEGIN OF ls_dummy,
         x TYPE string VALUE 'hello',
       END OF ls_dummy.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
     " object
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |     ||1' ).
     lo_nodes_exp->add( '/       |x     |str    |hello||0' ).
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/'
       iv_val  = ls_dummy ).
 
@@ -3429,8 +3410,8 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes_exp->add( '        |      |object |     ||1' ).
     lo_nodes_exp->add( '/       |x     |str    |hello||0' ).
 
-    li_writer->clear( ).
-    li_writer->set(
+    lo_cut->clear( ).
+    lo_cut->set(
       iv_path = ''
       iv_val  = ls_dummy ).
 
@@ -3443,9 +3424,9 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes_exp->add( '        |      |array  |     | |1' ).
     lo_nodes_exp->add( '/       |1     |str    |hello|1|0' ).
 
-    li_writer->clear( ).
-    li_writer->touch_array( iv_path = '' ).
-    li_writer->push(
+    lo_cut->clear( ).
+    lo_cut->touch_array( iv_path = '' ).
+    lo_cut->push(
       iv_path = ''
       iv_val  = 'hello' ).
 
@@ -3457,8 +3438,8 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |str    |hello||0' ).
 
-    li_writer->clear( ).
-    li_writer->set(
+    lo_cut->clear( ).
+    lo_cut->set(
       iv_path = ''
       iv_val  = 'hello' ).
 
@@ -3470,22 +3451,20 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_bool_abap_bool.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
 
     " abap_bool
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |      ||2' ).
     lo_nodes_exp->add( '/       |a     |bool   |true  ||0' ).
     lo_nodes_exp->add( '/       |b     |bool   |false ||0' ).
 
-    li_writer->set_boolean(
+    lo_cut->set_boolean(
       iv_path = '/a'
       iv_val  = abap_true ).
-    li_writer->set_boolean(
+    lo_cut->set_boolean(
       iv_path = '/b'
       iv_val  = abap_false ).
 
@@ -3497,22 +3476,20 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_bool_int.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
 
     " int
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |      ||2' ).
     lo_nodes_exp->add( '/       |a     |bool   |true  ||0' ).
     lo_nodes_exp->add( '/       |b     |bool   |false ||0' ).
 
-    li_writer->set_boolean(
+    lo_cut->set_boolean(
       iv_path = '/a'
       iv_val  = 1 ).
-    li_writer->set_boolean(
+    lo_cut->set_boolean(
       iv_path = '/b'
       iv_val  = 0 ).
 
@@ -3524,25 +3501,23 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_bool_tab.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
     DATA lt_tab TYPE string_table.
 
     " tab
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |      ||2' ).
     lo_nodes_exp->add( '/       |a     |bool   |true  ||0' ).
     lo_nodes_exp->add( '/       |b     |bool   |false ||0' ).
 
     APPEND 'hello' TO lt_tab.
-    li_writer->set_boolean(
+    lo_cut->set_boolean(
       iv_path = '/a'
       iv_val  = lt_tab ).
     CLEAR lt_tab.
-    li_writer->set_boolean(
+    lo_cut->set_boolean(
       iv_path = '/b'
       iv_val  = lt_tab ).
 
@@ -3554,27 +3529,25 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_str.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
     DATA lv_date TYPE d.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |         ||3' ).
     lo_nodes_exp->add( '/       |a     |str    |123      ||0' ).
     lo_nodes_exp->add( '/       |b     |str    |X        ||0' ).
     lo_nodes_exp->add( '/       |c     |str    |20200705 ||0' ).
 
-    li_writer->set_string(
+    lo_cut->set_string(
       iv_path = '/a'
       iv_val  = '123' ).
-    li_writer->set_string(
+    lo_cut->set_string(
       iv_path = '/b'
       iv_val  = abap_true ).
     lv_date = '20200705'.
-    li_writer->set_string(
+    lo_cut->set_string(
       iv_path = '/c'
       iv_val  = lv_date ).
 
@@ -3586,17 +3559,15 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_int.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |         ||1' ).
     lo_nodes_exp->add( '/       |a     |num    |123      ||0' ).
 
-    li_writer->set_integer(
+    lo_cut->set_integer(
       iv_path = '/a'
       iv_val  = 123 ).
 
@@ -3612,7 +3583,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     DATA li_json TYPE REF TO zif_abapgit_ajson.
     DATA lv_p TYPE p LENGTH 5 DECIMALS 2 VALUE '123.45'.
 
-    li_json = zcl_abapgit_ajson=>create_empty( ).
+    li_json = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |         ||1' ).
     lo_nodes_exp->add( '/       |a     |num    |123.45   ||0' ).
@@ -3629,25 +3600,23 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_date.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
     DATA lv_date TYPE d.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |           ||2' ).
     lo_nodes_exp->add( '/       |a     |str    |2020-07-05 ||0' ).
     lo_nodes_exp->add( '/       |b     |str    |           ||0' ).
 
     lv_date = '20200705'.
-    li_writer->set_date(
+    lo_cut->set_date(
       iv_path = '/a'
       iv_val  = lv_date ).
 
     CLEAR lv_date.
-    li_writer->set_date(
+    lo_cut->set_date(
       iv_path = '/b'
       iv_val  = lv_date ).
 
@@ -3659,19 +3628,17 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_timestamp.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
     DATA lv_timestamp TYPE timestamp.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |                     ||1' ).
     lo_nodes_exp->add( '/       |a     |str    |2021-05-05T12:00:00Z ||0' ).
 
     lv_timestamp = '20210505120000'.
-    li_writer->set_timestamp(
+    lo_cut->set_timestamp(
       iv_path = '/a'
       iv_val  = lv_timestamp ).
 
@@ -3683,19 +3650,17 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_timestampl.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
     DATA lv_timestampl TYPE timestampl.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |                            ||1' ).
     lo_nodes_exp->add( '/       |a     |str    |2021-05-05T12:00:00.123456Z ||0' ).
 
     lv_timestampl = '20210505120000.123456'.
-    li_writer->set_timestampl(
+    lo_cut->set_timestampl(
       iv_path = '/a'
       iv_val  = lv_timestampl ).
 
@@ -3707,9 +3672,8 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_utclong.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
     DATA lr_utclong TYPE REF TO data.
 
     FIELD-SYMBOLS <utclong> TYPE any.
@@ -3723,14 +3687,13 @@ CLASS ltcl_writer_test IMPLEMENTATION.
         RETURN.
     ENDTRY.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '        |      |object |                            ||1' ).
     lo_nodes_exp->add( '/       |a     |str    |2021-05-05T12:00:00.1234567Z||0' ).
 
     <utclong> = '2021-05-05 12:00:00.1234567'.
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/a'
       iv_val  = <utclong> ).
 
@@ -3742,25 +3705,23 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD read_only.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
     " Prepare source
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/a'
       iv_val  = 'abc' ).
-    li_writer->touch_array( iv_path = '/b' ).
-    li_writer->push(
+    lo_cut->touch_array( iv_path = '/b' ).
+    lo_cut->push(
       iv_path = '/b'
       iv_val  = 'abc' ).
 
     lo_cut->freeze( ).
 
     TRY.
-        li_writer->set(
+        lo_cut->set(
         iv_path = '/c'
         iv_val  = 'abc' ).
         cl_abap_unit_assert=>fail( ).
@@ -3768,13 +3729,13 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     ENDTRY.
 
     TRY.
-        li_writer->touch_array( iv_path = '/d' ).
+        lo_cut->touch_array( iv_path = '/d' ).
         cl_abap_unit_assert=>fail( ).
       CATCH zcx_abapgit_ajson_error.
     ENDTRY.
 
     TRY.
-        li_writer->push(
+        lo_cut->push(
         iv_path = '/b'
         iv_val  = 'xyz' ).
         cl_abap_unit_assert=>fail( ).
@@ -3782,13 +3743,13 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     ENDTRY.
 
     TRY.
-        li_writer->delete( iv_path = '/a' ).
+        lo_cut->delete( iv_path = '/a' ).
         cl_abap_unit_assert=>fail( ).
       CATCH zcx_abapgit_ajson_error.
     ENDTRY.
 
     TRY.
-        li_writer->clear( ).
+        lo_cut->clear( ).
         cl_abap_unit_assert=>fail( ).
       CATCH zcx_abapgit_ajson_error.
     ENDTRY.
@@ -3797,9 +3758,8 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_array_obj.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '                 |         |object |                        |  |1' ).
@@ -3813,20 +3773,19 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     lo_nodes_exp->add( '/issues/2/end/   |col      |num    |22                      |  |0' ).
     lo_nodes_exp->add( '/issues/2/end/   |row      |num    |3                       |  |0' ).
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
-    li_writer->touch_array( iv_path = '/issues' ).
-    li_writer->set(
+    lo_cut->touch_array( iv_path = '/issues' ).
+    lo_cut->set(
       iv_path = '/issues/1/end/col'
       iv_val  = 26 ).
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/issues/1/end/row'
       iv_val  = 4 ).
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/issues/2/end/col'
       iv_val  = 22 ).
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/issues/2/end/row'
       iv_val  = 3 ).
 
@@ -3838,18 +3797,16 @@ CLASS ltcl_writer_test IMPLEMENTATION.
 
   METHOD set_with_type.
 
-    DATA lo_sample TYPE REF TO zcl_abapgit_ajson.
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_sample TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
 
     lo_sample = zcl_abapgit_ajson=>parse( ltcl_parser_test=>sample_json( ) ).
+    lo_cut    = zcl_abapgit_ajson=>new( ).
 
-    lo_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
-
-    set_with_type_slice( io_json_in  = lo_sample
-                         io_json_out = li_writer
-                         iv_path     = '/' ).
+    set_with_type_slice(
+      io_json_in  = lo_sample
+      io_json_out = lo_cut
+      iv_path     = '/' ).
 
     cl_abap_unit_assert=>assert_equals(
       act = lo_cut->mt_json_tree
@@ -3894,8 +3851,8 @@ CLASS ltcl_writer_test IMPLEMENTATION.
         a TYPE i,
       END OF ls_dummy.
 
-    li_cut = zcl_abapgit_ajson=>create_empty(
-    )->set(
+    li_cut = zcl_abapgit_ajson=>new( ).
+    li_cut->set(
       iv_ignore_empty = abap_false
       iv_path = '/'
       iv_val  = ls_dummy ).
@@ -3904,7 +3861,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
       act = li_cut->stringify( )
       exp = '{"a":0,"b":0}' ). " ordered by path, name
 
-    li_cut = zcl_abapgit_ajson=>create_empty(
+    li_cut = zcl_abapgit_ajson=>new(
     )->keep_item_order(
     )->set(
       iv_ignore_empty = abap_false
@@ -3930,7 +3887,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
     DATA li_cut TYPE REF TO zif_abapgit_ajson.
 
     " default order adds new arrays at beginning of node (pos 0)
-    li_cut = zcl_abapgit_ajson=>create_empty(
+    li_cut = zcl_abapgit_ajson=>new(
     )->set(
       iv_path = '/b'
       iv_val  = 1 ).
@@ -3942,7 +3899,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
       exp = '{"a":[],"b":1}' ).
 
     " with keep order, new array is created at end of node
-    li_cut = zcl_abapgit_ajson=>create_empty(
+    li_cut = zcl_abapgit_ajson=>new(
     )->keep_item_order(
     )->set(
       iv_path = '/b'
@@ -3965,7 +3922,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
         a TYPE string_table,
       END OF ls_dummy.
 
-    li_cut = zcl_abapgit_ajson=>create_empty(
+    li_cut = zcl_abapgit_ajson=>new(
     )->set(
       iv_ignore_empty = abap_false
       iv_path = '/'
@@ -3975,7 +3932,7 @@ CLASS ltcl_writer_test IMPLEMENTATION.
       act = li_cut->stringify( )
       exp = '{"a":[],"b":0}' ). " ordered by path, name
 
-    li_cut = zcl_abapgit_ajson=>create_empty(
+    li_cut = zcl_abapgit_ajson=>new(
     )->keep_item_order(
     )->set(
       iv_ignore_empty = abap_false
@@ -4307,26 +4264,24 @@ CLASS ltcl_integrated IMPLEMENTATION.
 
   METHOD stringify.
 
-    DATA lo_cut TYPE REF TO zcl_abapgit_ajson.
-    DATA li_writer TYPE REF TO zif_abapgit_ajson.
+    DATA lo_cut TYPE REF TO zif_abapgit_ajson.
     DATA lv_exp TYPE string.
     DATA: BEGIN OF ls_dummy, x TYPE i, END OF ls_dummy.
     DATA: BEGIN OF ls_data, str TYPE string, cls TYPE REF TO zcl_abapgit_ajson, END OF ls_data.
 
     ls_dummy-x = 1.
-    lo_cut    = zcl_abapgit_ajson=>create_empty( ).
-    li_writer = lo_cut.
+    lo_cut = zcl_abapgit_ajson=>new( ).
 
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/a'
       iv_val  = 1 ).
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/b'
       iv_val  = 'B' ).
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/c'
       iv_val  = abap_true ).
-    li_writer->set_null( iv_path = '/d' ).
+    lo_cut->set_null( iv_path = '/d' ).
 
     " simple test
     lv_exp = '{"a":1,"b":"B","c":true,"d":null}'.
@@ -4334,15 +4289,15 @@ CLASS ltcl_integrated IMPLEMENTATION.
       act = lo_cut->stringify( )
       exp = lv_exp ).
 
-    li_writer->touch_array( iv_path = '/e' ).
-    li_writer->touch_array( iv_path = '/f' ).
-    li_writer->push(
+    lo_cut->touch_array( iv_path = '/e' ).
+    lo_cut->touch_array( iv_path = '/f' ).
+    lo_cut->push(
       iv_path = '/f'
       iv_val  = 5 ).
-    li_writer->push(
+    lo_cut->push(
       iv_path = '/f'
       iv_val  = ls_dummy ).
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/g'
       iv_val  = ls_dummy ).
 
@@ -4382,8 +4337,7 @@ CLASS ltcl_integrated IMPLEMENTATION.
     " structure with initial ref to class
     ls_data-str = 'test'.
 
-    li_writer = lo_cut.
-    li_writer->set(
+    lo_cut->set(
       iv_path = '/'
       iv_val  = ls_data ).
 
@@ -4412,7 +4366,7 @@ CLASS ltcl_integrated IMPLEMENTATION.
     ls_dummy-zulu  = 'z'.
 
     " NAME order
-    li_cut = zcl_abapgit_ajson=>create_empty( ).
+    li_cut = zcl_abapgit_ajson=>new( ).
     li_cut->set(
       iv_path = '/'
       iv_val  = ls_dummy ).
@@ -4425,7 +4379,7 @@ CLASS ltcl_integrated IMPLEMENTATION.
       exp = lv_exp ).
 
     " STRUC order (keep)
-    li_cut = zcl_abapgit_ajson=>create_empty( ).
+    li_cut = zcl_abapgit_ajson=>new( ).
     li_cut->keep_item_order( ).
     li_cut->set(
       iv_path = '/'
@@ -4444,7 +4398,7 @@ CLASS ltcl_integrated IMPLEMENTATION.
 
     DATA li_cut TYPE REF TO zif_abapgit_ajson.
 
-    li_cut = zcl_abapgit_ajson=>create_empty( ).
+    li_cut = zcl_abapgit_ajson=>new( ).
 
     cl_abap_unit_assert=>assert_bound(
       li_cut->set(
@@ -4471,8 +4425,8 @@ CLASS ltcl_integrated IMPLEMENTATION.
     DATA lv_act TYPE string.
     DATA lv_exp TYPE string.
 
-    li_cut = zcl_abapgit_ajson=>create_empty( ).
-    li_sub = zcl_abapgit_ajson=>create_empty( )->set(
+    li_cut = zcl_abapgit_ajson=>new( ).
+    li_sub = zcl_abapgit_ajson=>new( )->set(
       iv_path = 'a'
       iv_val  = '1' ).
 
@@ -4482,12 +4436,12 @@ CLASS ltcl_integrated IMPLEMENTATION.
       iv_val  = 'hello' ).
     li_cut->push(
       iv_path = '/list'
-      iv_val  = zcl_abapgit_ajson=>create_empty( )->set(
+      iv_val  = zcl_abapgit_ajson=>new( )->set(
         iv_path = 'a'
         iv_val  = '1' ) ).
     li_cut->push(
       iv_path = '/list'
-      iv_val  = zcl_abapgit_ajson=>create_empty( )->set(
+      iv_val  = zcl_abapgit_ajson=>new( )->set(
         iv_path = '/'
         iv_val  = 'world' ) ).
 
@@ -4504,7 +4458,7 @@ CLASS ltcl_integrated IMPLEMENTATION.
 
     DATA li_cut TYPE REF TO zif_abapgit_ajson.
 
-    li_cut = zcl_abapgit_ajson=>create_empty( ).
+    li_cut = zcl_abapgit_ajson=>new( ).
 
     cl_abap_unit_assert=>assert_equals(
       exp = abap_true
@@ -4584,7 +4538,7 @@ CLASS ltcl_abap_to_json IMPLEMENTATION.
 
     DATA lo_nodes TYPE REF TO lcl_nodes_helper.
     DATA lo_src TYPE REF TO zcl_abapgit_ajson.
-    lo_src = zcl_abapgit_ajson=>create_empty( ).
+    lo_src ?= zcl_abapgit_ajson=>new( ).
 
     CREATE OBJECT lo_nodes.
     lo_nodes->add( '        |      |object |     ||1' ).
@@ -5019,11 +4973,11 @@ CLASS ltcl_filter_test IMPLEMENTATION.
 
   METHOD simple_test.
 
-    DATA lo_json TYPE REF TO zcl_abapgit_ajson.
-    DATA lo_json_filtered TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_json TYPE REF TO zif_abapgit_ajson.
+    DATA lo_json_filtered TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    lo_json = zcl_abapgit_ajson=>create_empty( ).
+    lo_json = zcl_abapgit_ajson=>new( ).
     lo_json->set(
       iv_path = '/a'
       iv_val  = 1 ).
@@ -5040,9 +4994,7 @@ CLASS ltcl_filter_test IMPLEMENTATION.
       iv_path = '/c/y'
       iv_val  = 1 ).
 
-    lo_json_filtered = zcl_abapgit_ajson=>create_from(
-      ii_source_json = lo_json
-      ii_filter      = me ).
+    lo_json_filtered = lo_json->filter( me ).
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '       |      |object |     | |3' ).
@@ -5059,11 +5011,11 @@ CLASS ltcl_filter_test IMPLEMENTATION.
 
   METHOD array_test.
 
-    DATA lo_json TYPE REF TO zcl_abapgit_ajson.
-    DATA lo_json_filtered TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_json TYPE REF TO zif_abapgit_ajson.
+    DATA lo_json_filtered TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    lo_json = zcl_abapgit_ajson=>create_empty( ).
+    lo_json = zcl_abapgit_ajson=>new( ).
     lo_json->touch_array( '/' ).
     lo_json->push(
       iv_path = '/'
@@ -5099,9 +5051,7 @@ CLASS ltcl_filter_test IMPLEMENTATION.
       iv_path = '/'
       iv_val  = 'j' ).
 
-    lo_json_filtered = zcl_abapgit_ajson=>create_from(
-      ii_source_json = lo_json
-      ii_filter      = me ).
+    lo_json_filtered = lo_json->filter( me ).
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '       |      |array  |     | |10' ).
@@ -5124,8 +5074,8 @@ CLASS ltcl_filter_test IMPLEMENTATION.
 
   METHOD visit_types.
 
-    DATA lo_json TYPE REF TO zcl_abapgit_ajson.
-    DATA lo_json_filtered TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_json TYPE REF TO zif_abapgit_ajson.
+    DATA lo_json_filtered TYPE REF TO zif_abapgit_ajson.
 
     DATA lt_visits_exp LIKE mt_visit_history.
     FIELD-SYMBOLS <v> LIKE LINE OF lt_visits_exp.
@@ -5138,7 +5088,7 @@ CLASS ltcl_filter_test IMPLEMENTATION.
 
     CLEAR mt_visit_history.
 
-    lo_json = zcl_abapgit_ajson=>create_empty( ).
+    lo_json = zcl_abapgit_ajson=>new( ).
     lo_json->touch_array( '/' ).
     lo_json->push(
       iv_path = '/'
@@ -5150,9 +5100,7 @@ CLASS ltcl_filter_test IMPLEMENTATION.
       iv_path = '/'
       iv_val  = ls_dummy ).
 
-    lo_json_filtered = zcl_abapgit_ajson=>create_from(
-      ii_source_json = lo_json
-      ii_filter      = me ).
+    lo_json_filtered = lo_json->filter( me ).
 
     APPEND INITIAL LINE TO lt_visits_exp ASSIGNING <v>.
     <v>-path = '/'.
@@ -5185,7 +5133,7 @@ CLASS ltcl_mapper_test DEFINITION FINAL
   RISK LEVEL HARMLESS.
 
   PUBLIC SECTION.
-    INTERFACES zif_abapgit_ajson_mapping.
+    INTERFACES zif_abapgit_ajson_mapper.
 
   PRIVATE SECTION.
 
@@ -5199,7 +5147,7 @@ ENDCLASS.
 
 CLASS ltcl_mapper_test IMPLEMENTATION.
 
-  METHOD zif_abapgit_ajson_mapping~rename_node.
+  METHOD zif_abapgit_ajson_mapper~rename_node.
     IF cv_name+0(1) = 'a'.
       cv_name = to_upper( cv_name ).
     ENDIF.
@@ -5212,19 +5160,13 @@ CLASS ltcl_mapper_test IMPLEMENTATION.
     ENDIF.
   ENDMETHOD.
 
-  METHOD zif_abapgit_ajson_mapping~to_abap.
-  ENDMETHOD.
-
-  METHOD zif_abapgit_ajson_mapping~to_json.
-  ENDMETHOD.
-
   METHOD simple_test.
 
-    DATA lo_json TYPE REF TO zcl_abapgit_ajson.
-    DATA lo_json_filtered TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_json TYPE REF TO zif_abapgit_ajson.
+    DATA lo_json_filtered TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    lo_json = zcl_abapgit_ajson=>create_empty( ).
+    lo_json = zcl_abapgit_ajson=>new( ).
     lo_json->set(
       iv_path = '/ab'
       iv_val  = 1 ).
@@ -5244,9 +5186,7 @@ CLASS ltcl_mapper_test IMPLEMENTATION.
       iv_path = '/a/by'
       iv_val  = 6 ).
 
-    lo_json_filtered = zcl_abapgit_ajson=>create_from(
-      ii_source_json = lo_json
-      ii_mapper      = me ).
+    lo_json_filtered = lo_json->map( me ).
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '       |      |object |     | |4' ).
@@ -5267,11 +5207,11 @@ CLASS ltcl_mapper_test IMPLEMENTATION.
 
   METHOD array_test.
 
-    DATA lo_json TYPE REF TO zcl_abapgit_ajson.
-    DATA lo_json_filtered TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_json TYPE REF TO zif_abapgit_ajson.
+    DATA lo_json_filtered TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    lo_json = zcl_abapgit_ajson=>create_empty( ).
+    lo_json = zcl_abapgit_ajson=>new( ).
     lo_json->touch_array( iv_path = '/' ).
     lo_json->set(
       iv_path = '/1/ab'
@@ -5286,9 +5226,7 @@ CLASS ltcl_mapper_test IMPLEMENTATION.
       iv_path = '/2/by'
       iv_val  = 4 ).
 
-    lo_json_filtered = zcl_abapgit_ajson=>create_from(
-      ii_source_json = lo_json
-      ii_mapper      = me ).
+    lo_json_filtered = lo_json->map( me ).
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '       |      |array  |     | |2' ).
@@ -5306,10 +5244,10 @@ CLASS ltcl_mapper_test IMPLEMENTATION.
 
   METHOD duplication_test.
 
-    DATA lo_json TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_json TYPE REF TO zif_abapgit_ajson.
     DATA lx_err TYPE REF TO zcx_abapgit_ajson_error.
 
-    lo_json = zcl_abapgit_ajson=>create_empty( ).
+    lo_json = zcl_abapgit_ajson=>new( ).
     lo_json->set(
       iv_path = '/ab'
       iv_val  = 1 ).
@@ -5318,9 +5256,7 @@ CLASS ltcl_mapper_test IMPLEMENTATION.
       iv_val  = 2 ).
 
     TRY.
-        zcl_abapgit_ajson=>create_from(
-        ii_source_json = lo_json
-        ii_mapper      = me ).
+        lo_json->map( me ).
         cl_abap_unit_assert=>fail( ).
       CATCH zcx_abapgit_ajson_error INTO lx_err.
         cl_abap_unit_assert=>assert_char_cp(
@@ -5332,22 +5268,18 @@ CLASS ltcl_mapper_test IMPLEMENTATION.
 
   METHOD trivial.
 
-    DATA lo_json TYPE REF TO zcl_abapgit_ajson.
-    DATA lo_json_filtered TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_json TYPE REF TO zif_abapgit_ajson.
+    DATA lo_json_filtered TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    lo_json = zcl_abapgit_ajson=>create_empty( ).
-    lo_json_filtered = zcl_abapgit_ajson=>create_from(
-      ii_source_json = lo_json
-      ii_mapper      = me ).
+    lo_json = zcl_abapgit_ajson=>new( ).
+    lo_json_filtered = lo_json->map( me ).
     cl_abap_unit_assert=>assert_initial( lo_json_filtered->mt_json_tree ).
 
     lo_json->set(
       iv_path = '/'
       iv_val  = 1 ).
-    lo_json_filtered = zcl_abapgit_ajson=>create_from(
-      ii_source_json = lo_json
-      ii_mapper      = me ).
+    lo_json_filtered = lo_json->map( me ).
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '       |      |num    |1    | |0' ).
@@ -5359,18 +5291,16 @@ CLASS ltcl_mapper_test IMPLEMENTATION.
 
   METHOD empty_name_test.
 
-    DATA lo_json TYPE REF TO zcl_abapgit_ajson.
+    DATA lo_json TYPE REF TO zif_abapgit_ajson.
     DATA lx_err TYPE REF TO zcx_abapgit_ajson_error.
 
-    lo_json = zcl_abapgit_ajson=>create_empty( ).
+    lo_json = zcl_abapgit_ajson=>new( ).
     lo_json->set(
       iv_path = '/set_this_empty'
       iv_val  = 1 ).
 
     TRY.
-        zcl_abapgit_ajson=>create_from(
-        ii_source_json = lo_json
-        ii_mapper      = me ).
+        lo_json->map( me ).
         cl_abap_unit_assert=>fail( ).
       CATCH zcx_abapgit_ajson_error INTO lx_err.
         cl_abap_unit_assert=>assert_char_cp(
@@ -5392,7 +5322,7 @@ CLASS ltcl_cloning_test DEFINITION FINAL
   RISK LEVEL HARMLESS.
 
   PUBLIC SECTION.
-    INTERFACES zif_abapgit_ajson_mapping.
+    INTERFACES zif_abapgit_ajson_mapper.
     INTERFACES zif_abapgit_ajson_filter.
 
   PRIVATE SECTION.
@@ -5413,7 +5343,7 @@ CLASS ltcl_cloning_test IMPLEMENTATION.
     DATA li_json_new TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    li_json = zcl_abapgit_ajson=>create_empty( ).
+    li_json = zcl_abapgit_ajson=>new( ).
     li_json->set(
       iv_path = '/ab'
       iv_val  = 1 ).
@@ -5454,7 +5384,7 @@ CLASS ltcl_cloning_test IMPLEMENTATION.
     DATA li_json_new TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    li_json = zcl_abapgit_ajson=>create_empty( ).
+    li_json = zcl_abapgit_ajson=>new( ).
     li_json->set(
       iv_path = '/ab'
       iv_val  = 1 ).
@@ -5480,7 +5410,7 @@ CLASS ltcl_cloning_test IMPLEMENTATION.
     DATA li_json_new TYPE REF TO zif_abapgit_ajson.
     DATA lo_nodes_exp TYPE REF TO lcl_nodes_helper.
 
-    li_json = zcl_abapgit_ajson=>create_empty( ).
+    li_json = zcl_abapgit_ajson=>new( ).
     li_json->set(
       iv_path = '/ab'
       iv_val  = 1 ).
@@ -5501,18 +5431,10 @@ CLASS ltcl_cloning_test IMPLEMENTATION.
 
   ENDMETHOD.
 
-  METHOD zif_abapgit_ajson_mapping~rename_node.
+  METHOD zif_abapgit_ajson_mapper~rename_node.
     IF cv_name+0(1) = 'a'.
       cv_name = to_upper( cv_name ).
     ENDIF.
-  ENDMETHOD.
-
-  METHOD zif_abapgit_ajson_mapping~to_abap.
-
-  ENDMETHOD.
-
-  METHOD zif_abapgit_ajson_mapping~to_json.
-
   ENDMETHOD.
 
   METHOD zif_abapgit_ajson_filter~keep_node.
@@ -5536,10 +5458,7 @@ CLASS ltcl_cloning_test IMPLEMENTATION.
       iv_path = '/xy'
       iv_val  = 3 ).
 
-    li_json_new = zcl_abapgit_ajson=>create_from(
-      ii_source_json = li_json
-      ii_filter = me
-      ii_mapper = me ).
+    li_json_new = li_json->map( me )->filter( me ).
 
     CREATE OBJECT lo_nodes_exp.
     lo_nodes_exp->add( '       |      |object |     | |2' ).
