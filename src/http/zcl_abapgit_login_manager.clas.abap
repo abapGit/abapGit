@@ -191,17 +191,22 @@ CLASS zcl_abapgit_login_manager IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD set_basic.
+    METHOD set_basic.
 
-    DATA: lv_concat TYPE string.
+    DATA: lv_concat   TYPE string,
+          lv_username TYPE string.
 
     ASSERT NOT iv_uri IS INITIAL.
 
-    IF iv_username IS INITIAL OR iv_password IS INITIAL.
+    " A trailing blank in the username is invisible but makes the server answer 401 (#8045).
+    " The login popup trims it, but background mode passes the saved username straight here.
+    lv_username = shift_right( iv_username ).
+
+    IF lv_username IS INITIAL OR iv_password IS INITIAL.
       RETURN.
     ENDIF.
 
-    CONCATENATE iv_username ':' iv_password INTO lv_concat.
+    CONCATENATE lv_username ':' iv_password INTO lv_concat.
 
     rv_auth = cl_http_utility=>encode_base64( lv_concat ).
 
