@@ -33,7 +33,7 @@ CLASS ltcl_json_path IMPLEMENTATION.
     lo_ajson = zcl_abapgit_ajson=>new( iv_keep_item_order = abap_true
       )->set( iv_path = '/'
               iv_val  = is_data
-      )->map( zcl_abapgit_ajson_mapping=>create_to_camel_case( )
+      )->map( zcl_abapgit_ajson_mapper_lib=>create_to_camel_case( )
       )->filter( zcl_abapgit_ajson_filter_lib=>create_empty_filter( ) ).
 
     lo_ajson->delete( '/category/' ).
