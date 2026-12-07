@@ -245,7 +245,7 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
     lv_url = mv_repo_url && '/pulls/' && iv_pull_number.
 
     TRY.
-        li_json = zcl_abapgit_ajson=>create_empty( ).
+        li_json = zcl_abapgit_ajson=>new( ).
         li_json->set_string(
           iv_path = '/title'
           iv_val  = iv_title ).
@@ -309,7 +309,7 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
     ENDIF.
 
     TRY.
-        li_json = zcl_abapgit_ajson=>create_empty( ).
+        li_json = zcl_abapgit_ajson=>new( ).
         li_json->set_string(
           iv_path = '/commit_title'
           iv_val  = lv_commit_title ).
@@ -448,7 +448,7 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
     lv_url = mv_repo_url && '/deployments'.
 
     TRY.
-        li_json = zcl_abapgit_ajson=>create_empty( ).
+        li_json = zcl_abapgit_ajson=>new( ).
         li_json->set_string(
           iv_path = '/ref'
           iv_val  = iv_ref ).
@@ -501,7 +501,7 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
     lv_url = mv_repo_url && '/deployments/' && iv_deployment_id && '/statuses'.
 
     TRY.
-        li_json = zcl_abapgit_ajson=>create_empty( ).
+        li_json = zcl_abapgit_ajson=>new( ).
         li_json->set_string(
           iv_path = '/state'
           iv_val  = iv_state ).
