@@ -53,10 +53,6 @@ CLASS ltc_smoke_test IMPLEMENTATION.
 
     DATA ls_item TYPE zif_abapgit_definitions=>ty_item.
 
-    IF zcl_abapgit_feature=>is_enabled( 'PDTS' ) = abap_false.
-      RETURN.
-    ENDIF.
-
     ls_item-obj_type = 'PDTS'.
     ls_item-obj_name = '99999999'.
 
@@ -73,14 +69,19 @@ CLASS ltc_smoke_test IMPLEMENTATION.
 
   METHOD run_simple_methods.
 
-    IF zcl_abapgit_feature=>is_enabled( 'PDTS' ) = abap_false.
-      RETURN.
-    ENDIF.
+    DATA lt_all_objects TYPE zif_abapgit_definitions=>ty_items_tt.
 
     mo_cut->get_comparator( ).
+    mo_cut->get_deserialize_order( lt_all_objects ).
     mo_cut->get_deserialize_steps( ).
     mo_cut->get_metadata( ).
     mo_cut->is_active( ).
+    cl_abap_unit_assert=>assert_equals(
+      act = mo_cut->exists( )
+      exp = abap_false ).
+    cl_abap_unit_assert=>assert_equals(
+      act = mo_cut->changed_by( )
+      exp = zcl_abapgit_objects_super=>c_user_unknown ).
   ENDMETHOD.
 
 ENDCLASS.
