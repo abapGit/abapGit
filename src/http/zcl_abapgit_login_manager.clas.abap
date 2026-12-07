@@ -190,7 +190,8 @@ CLASS zcl_abapgit_login_manager IMPLEMENTATION.
 
   ENDMETHOD.
 
-    METHOD set_basic.
+
+  METHOD set_basic.
 
     DATA: lv_concat   TYPE string,
           lv_username TYPE string.
