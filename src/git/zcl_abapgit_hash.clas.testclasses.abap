@@ -7,6 +7,7 @@ CLASS ltcl_test DEFINITION FOR TESTING
     METHODS:
       adler32 FOR TESTING,
       adler32_long FOR TESTING,
+      adler32_worst_case FOR TESTING,
       sha1 FOR TESTING RAISING zcx_abapgit_exception,
       sha1_raw_valid FOR TESTING RAISING zcx_abapgit_exception,
       sha1_raw_empty FOR TESTING RAISING zcx_abapgit_exception.
@@ -14,6 +15,7 @@ CLASS ltcl_test DEFINITION FOR TESTING
     METHODS generate_raw
       IMPORTING
         iv_bytes         TYPE i
+        iv_seed          TYPE x
       RETURNING
         VALUE(rv_result) TYPE xstring.
 ENDCLASS.
@@ -35,14 +37,13 @@ CLASS ltcl_test IMPLEMENTATION.
 
   METHOD generate_raw.
 
-    CONSTANTS lc_seed TYPE x LENGTH 16 VALUE '00112233445566778899AABBCCDDEEFF'.
-
     DATA:
       lv_length TYPE i,
       lv_take   TYPE i.
 
-    " Repeat the same seed up to the requested size before starting the timer.
-    rv_result  = lc_seed.
+    ASSERT iv_bytes > 0.
+
+    rv_result  = iv_seed.
     IF iv_bytes < xstrlen( rv_result ).
       rv_result = rv_result(iv_bytes).
     ENDIF.
@@ -60,25 +61,40 @@ CLASS ltcl_test IMPLEMENTATION.
 
   METHOD adler32_long.
 
-    DATA:
-      lv_adler  TYPE zif_abapgit_git_definitions=>ty_adler32,
-      lv_input  TYPE xstring.
+    CONSTANTS lc_seed TYPE x LENGTH 16 VALUE '00112233445566778899AABBCCDDEEFF'.
 
-    lv_input = generate_raw( 10000 ).
+    DATA lv_input TYPE xstring.
 
-    lv_adler = zcl_abapgit_hash=>adler32( lv_input ).
+    lv_input = generate_raw(
+      iv_bytes = 10000
+      iv_seed  = lc_seed ).
 
     cl_abap_unit_assert=>assert_equals(
-      act = lv_adler
+      act = zcl_abapgit_hash=>adler32( lv_input )
       exp = 'CC057596' ).
 
-    lv_input = generate_raw( 1048576 ). " 1 MB
-
-    lv_adler = zcl_abapgit_hash=>adler32( lv_input ).
+    lv_input = generate_raw(
+      iv_bytes = 1048576  " 1 MB
+      iv_seed  = lc_seed ).
 
     cl_abap_unit_assert=>assert_equals(
-      act = lv_adler
+      act = zcl_abapgit_hash=>adler32( lv_input )
       exp = 'F4F27789' ).
+
+  ENDMETHOD.
+
+  METHOD adler32_worst_case.
+
+    DATA lv_input TYPE xstring.
+
+    " Check against overflows
+    lv_input = generate_raw(
+      iv_bytes = 8000
+      iv_seed  = 'FFFFFFFF' ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = zcl_abapgit_hash=>adler32( lv_input )
+      exp = 'E9C52292' ).
 
   ENDMETHOD.
 

@@ -70,8 +70,10 @@ CLASS zcl_abapgit_hash IMPLEMENTATION.
 
   METHOD adler32.
 
-    " Largest safe block for signed TYPE i after both sums have been reduced.
-    CONSTANTS lc_block_size TYPE i VALUE 3854.
+    " Largest safe block for signed TYPE i after both sums have been reduced would be 3854
+    " but we align with chunk size.
+    CONSTANTS lc_block_size TYPE i VALUE 3840.
+    CONSTANTS lc_chunk_size TYPE i VALUE 16.
     CONSTANTS lc_adler TYPE i VALUE 65521.
 
     DATA: lv_index TYPE i,
@@ -81,6 +83,7 @@ CLASS zcl_abapgit_hash IMPLEMENTATION.
           lv_ca    TYPE c LENGTH 4,
           lv_cb    TYPE c LENGTH 4,
           lv_char8 TYPE c LENGTH 8.
+    DATA lv_chunk     TYPE x LENGTH 16.
     DATA lv_remaining TYPE i.
     DATA lv_count     TYPE i.
 
@@ -91,7 +94,44 @@ CLASS zcl_abapgit_hash IMPLEMENTATION.
         lv_count = lc_block_size.
       ENDIF.
 
-      DO lv_count TIMES.
+      DO lv_count DIV lc_chunk_size TIMES.
+        lv_chunk = iv_xstring+lv_index(lc_chunk_size).
+        lv_a = lv_a + lv_chunk+0(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+1(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+2(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+3(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+4(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+5(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+6(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+7(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+8(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+9(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+10(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+11(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+12(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+13(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+14(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+15(1).
+        lv_b = lv_b + lv_a.
+        lv_index = lv_index + lc_chunk_size.
+      ENDDO.
+
+      DO lv_count MOD lc_chunk_size TIMES.
         lv_a = lv_a + iv_xstring+lv_index(1).
         lv_b = lv_b + lv_a.
         lv_index = lv_index + 1.
