@@ -702,20 +702,26 @@ CLASS zcl_abapgit_object_intf IMPLEMENTATION.
   METHOD zif_abapgit_object~exists.
 
     DATA: ls_class_key TYPE seoclskey,
-          lv_category  TYPE seoclassdf-category.
+          lv_category  TYPE seoclassdf-category,
+          lv_clsproxy  TYPE seoclassdf-clsproxy.
 
     ls_class_key-clsname = ms_item-obj_name.
 
     rv_bool = mi_object_oriented_object_fct->exists( ls_class_key-clsname ).
 
     IF rv_bool = abap_true.
-      SELECT SINGLE category FROM seoclassdf INTO lv_category
+      " Query without OR so the generic SEOCLASSDF table buffer is used
+      SELECT SINGLE category clsproxy FROM seoclassdf INTO (lv_category, lv_clsproxy)
         WHERE clsname = ls_class_key-clsname
-        AND ( version = '1'
-        OR version = '0' ) ##WARN_OK.                   "#EC CI_GENBUFF
+          AND version = seoc_version_active.
+      IF sy-subrc <> 0.
+        SELECT SINGLE category clsproxy FROM seoclassdf INTO (lv_category, lv_clsproxy)
+          WHERE clsname = ls_class_key-clsname
+            AND version = seoc_version_inactive.
+      ENDIF.
       IF sy-subrc = 0 AND lv_category = seoc_category_webdynpro_class.
         rv_bool = abap_false.
-      ELSE.
+      ELSEIF sy-subrc <> 0 OR lv_clsproxy = abap_true.
         SELECT SINGLE obj_name FROM sproxhdr INTO ls_class_key-clsname
           WHERE object = 'INTF' AND obj_name = ls_class_key-clsname.
         IF sy-subrc = 0.
