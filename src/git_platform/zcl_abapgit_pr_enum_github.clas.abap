@@ -7,10 +7,12 @@ CLASS zcl_abapgit_pr_enum_github DEFINITION
 
     INTERFACES zif_abapgit_pr_enum_provider .
 
+    " iv_ghe_host: GitHub Enterprise Cloud host, eg. octocorp.ghe.com, empty for github.com
     METHODS constructor
       IMPORTING
         !iv_user_and_repo TYPE string
         !ii_http_agent    TYPE REF TO zif_abapgit_http_agent
+        !iv_ghe_host      TYPE string OPTIONAL
       RAISING
         zcx_abapgit_exception.
 
@@ -95,6 +97,7 @@ CLASS zcl_abapgit_pr_enum_github DEFINITION
       END OF ty_info.
 
     DATA mi_http_agent TYPE REF TO zif_abapgit_http_agent.
+    DATA mv_api_url TYPE string.
     DATA mv_repo_url TYPE string.
     DATA mv_user_and_repo TYPE string.
 
@@ -134,10 +137,20 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
 
   METHOD constructor.
 
-    DATA lv_search TYPE string.
+    DATA lv_search  TYPE string.
+    DATA lv_web_url TYPE string.
+
+    IF iv_ghe_host IS INITIAL.
+      lv_web_url = 'https://github.com'.
+      mv_api_url = 'https://api.github.com'.
+    ELSE.
+      " GitHub Enterprise Cloud with data residency, api.SUBDOMAIN.ghe.com
+      lv_web_url = |https://{ iv_ghe_host }|.
+      mv_api_url = |https://api.{ iv_ghe_host }|.
+    ENDIF.
 
     mv_user_and_repo = iv_user_and_repo.
-    mv_repo_url   = |https://api.github.com/repos/{ iv_user_and_repo }|.
+    mv_repo_url   = |{ mv_api_url }/repos/{ iv_user_and_repo }|.
     mi_http_agent = ii_http_agent.
     mi_http_agent->global_headers( )->set(
       iv_key = 'Accept'
@@ -154,8 +167,7 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
         iv_val = zcl_abapgit_login_manager=>get( mv_repo_url ) ).
     ELSE.
 * fallback, try searching for the git credentials
-      lv_search = mv_repo_url.
-      REPLACE FIRST OCCURRENCE OF 'api.github.com/repos' IN lv_search WITH 'github.com'.
+      lv_search = |{ lv_web_url }/{ iv_user_and_repo }|.
       IF zcl_abapgit_login_manager=>get( lv_search ) IS NOT INITIAL.
         mi_http_agent->global_headers( )->set(
           iv_key = 'Authorization'
@@ -362,7 +374,7 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
       |\{ pullRequestId: \\"{ lv_node_id }\\" \}) \{ pullRequest \{ id \} \} \}" \}|.
 
     li_response = mi_http_agent->request(
-      iv_url     = 'https://api.github.com/graphql'
+      iv_url     = |{ mv_api_url }/graphql|
       iv_method  = zif_abapgit_http_agent=>c_methods-post
       iv_payload = lv_json ).
 
@@ -590,9 +602,9 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
 
     " repo for organization or authenticated user
     IF iv_is_org = abap_true.
-      lv_url = |https://api.github.com/orgs/{ lv_owner }/repos|.
+      lv_url = |{ mv_api_url }/orgs/{ lv_owner }/repos|.
     ELSE.
-      lv_url = |https://api.github.com/user/repos|.
+      lv_url = |{ mv_api_url }/user/repos|.
     ENDIF.
 
     IF iv_private = abap_true.
