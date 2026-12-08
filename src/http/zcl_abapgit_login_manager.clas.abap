@@ -198,9 +198,9 @@ CLASS zcl_abapgit_login_manager IMPLEMENTATION.
 
     ASSERT NOT iv_uri IS INITIAL.
 
-    " A trailing blank in the username is invisible but makes the server answer 401 (#8045).
-    " The login popup trims it, but background mode passes the saved username straight here.
-    lv_username = shift_right( iv_username ).
+    " Leading or trailing blanks in the username are invisible but make the server answer 401 (#8045).
+    " The login popup trims them, but background mode passes the saved username straight here.
+    lv_username = shift_left( shift_right( iv_username ) ).
 
     IF lv_username IS INITIAL OR iv_password IS INITIAL.
       RETURN.
