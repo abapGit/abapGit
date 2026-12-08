@@ -9,7 +9,6 @@ CLASS zcl_abapgit_objects_generic DEFINITION
         !is_item       TYPE zif_abapgit_definitions=>ty_item
         !iv_language   TYPE spras DEFAULT sy-langu
         io_field_rules TYPE REF TO zif_abapgit_field_rules OPTIONAL
-        it_skip_tables TYPE string_table OPTIONAL
       RAISING
         zcx_abapgit_exception .
     METHODS delete
@@ -202,8 +201,6 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     CONSTANTS lc_logical_transport_object TYPE c LENGTH 1 VALUE 'L'.
 
-    DATA lv_skip_table TYPE string.
-
 
     SELECT SINGLE * FROM objh INTO ms_object_header
       WHERE objectname = is_item-obj_type
@@ -226,11 +223,6 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
     " same table with different keys is ok
     SORT mt_object_table BY tobj_name tobjkey.
     DELETE ADJACENT DUPLICATES FROM mt_object_table COMPARING tobj_name tobjkey.
-
-    " tables the object handler does not support (yet)
-    LOOP AT it_skip_tables INTO lv_skip_table.
-      DELETE mt_object_table WHERE tobj_name = lv_skip_table.
-    ENDLOOP.
 
     " object methods
     SELECT * FROM objm INTO TABLE mt_object_method

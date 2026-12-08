@@ -13,8 +13,7 @@ CLASS ltcl_test DEFINITION FOR TESTING
       get_where_clause_composite FOR TESTING RAISING zcx_abapgit_exception,
       get_where_clause_multi_comp FOR TESTING RAISING zcx_abapgit_exception,
       get_where_clause_suffix FOR TESTING RAISING zcx_abapgit_exception,
-      get_where_clause_like_escape FOR TESTING RAISING zcx_abapgit_exception,
-      skip_tables FOR TESTING RAISING zcx_abapgit_exception.
+      get_where_clause_like_escape FOR TESTING RAISING zcx_abapgit_exception.
 
 ENDCLASS.
 
@@ -225,45 +224,6 @@ CLASS ltcl_test IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       exp = `RELID = 'AQ' AND SRTFD LIKE 'QUMIRO        MIRO#_PO       %' ESCAPE '#'`
       act = lo_cut->get_where_clause( 'AQGDB' ) ).
-
-  ENDMETHOD.
-
-  METHOD skip_tables.
-
-    DATA: lo_cut         TYPE REF TO zcl_abapgit_objects_generic,
-          ls_item        TYPE zif_abapgit_definitions=>ty_item,
-          lt_skip_tables TYPE string_table.
-
-    ls_item-obj_type = 'AQQU'.
-    ls_item-obj_name = 'MIRO        MIRO_PO'.
-
-    CREATE OBJECT lo_cut
-      EXPORTING
-        is_item     = ls_item
-        iv_language = zif_abapgit_definitions=>c_english.
-
-    READ TABLE lo_cut->mt_object_table TRANSPORTING NO FIELDS WITH KEY tobj_name = 'AQGDB'.
-    cl_abap_unit_assert=>assert_subrc(
-      exp = 0
-      act = sy-subrc ).
-
-    APPEND 'AQGDB' TO lt_skip_tables.
-
-    CREATE OBJECT lo_cut
-      EXPORTING
-        is_item        = ls_item
-        iv_language    = zif_abapgit_definitions=>c_english
-        it_skip_tables = lt_skip_tables.
-
-    READ TABLE lo_cut->mt_object_table TRANSPORTING NO FIELDS WITH KEY tobj_name = 'AQGDB'.
-    cl_abap_unit_assert=>assert_subrc(
-      exp = 4
-      act = sy-subrc ).
-
-    READ TABLE lo_cut->mt_object_table TRANSPORTING NO FIELDS WITH KEY tobj_name = 'AQGQCAT'.
-    cl_abap_unit_assert=>assert_subrc(
-      exp = 0
-      act = sy-subrc ).
 
   ENDMETHOD.
 
