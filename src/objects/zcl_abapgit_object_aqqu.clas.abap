@@ -35,12 +35,20 @@ CLASS zcl_abapgit_object_aqqu IMPLEMENTATION.
 
 
   METHOD get_generic.
+
+    DATA lt_skip_tables TYPE string_table.
+
+    " AQGDB is a binary INDX-style cluster table that was previously never matched. Existing files
+    " omit it, so pulling them would delete local AQGDB rows; supporting it needs its own handling
+    APPEND 'AQGDB' TO lt_skip_tables.
+
     " transaction SQ01
     CREATE OBJECT ro_generic
       EXPORTING
         is_item        = ms_item
         io_field_rules = get_field_rules( )
-        iv_language    = mv_language.
+        iv_language    = mv_language
+        it_skip_tables = lt_skip_tables.
 
   ENDMETHOD.
 
