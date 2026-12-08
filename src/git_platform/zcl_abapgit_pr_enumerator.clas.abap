@@ -95,19 +95,10 @@ CLASS zcl_abapgit_pr_enumerator IMPLEMENTATION.
 
     li_agent = zcl_abapgit_http_agent=>create( ).
 
-    FIND ALL OCCURRENCES OF REGEX 'github\.com\/([^\/]+)\/([^\/]+)'
-      IN iv_repo_url
-      SUBMATCHES lv_user lv_repo ##REGEX_POSIX.
-    IF sy-subrc = 0.
-      lv_repo = replace(
-        val = lv_repo
-        regex = '\.git$'
-        with = '' ) ##REGEX_POSIX.
-      CREATE OBJECT ri_provider TYPE zcl_abapgit_pr_enum_github
-        EXPORTING
-          iv_user_and_repo = |{ lv_user }/{ lv_repo }|
-          ii_http_agent    = li_agent.
-    ENDIF.
+    " github.com and GitHub Enterprise Cloud
+    ri_provider = zcl_abapgit_pr_enum_github=>create_by_url(
+      iv_url        = iv_repo_url
+      ii_http_agent = li_agent ).
 
 * used in integration testing, see /test/ folder
     FIND ALL OCCURRENCES OF REGEX 'localhost:3050\/([^\/]+)\/([^\/]+)'

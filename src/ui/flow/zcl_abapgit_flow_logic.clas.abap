@@ -891,9 +891,6 @@ CLASS zcl_abapgit_flow_logic IMPLEMENTATION.
     DATA li_repo_online  TYPE REF TO zif_abapgit_repo_online.
     DATA lo_github       TYPE REF TO zcl_abapgit_pr_enum_github.
     DATA lv_previous_key TYPE zif_abapgit_persistence=>ty_value.
-    DATA lv_url          TYPE string.
-    DATA lv_user         TYPE string.
-    DATA lv_repo         TYPE string.
 
     LOOP AT it_features INTO ls_feature.
       IF ls_feature-branch-up_to_date <> abap_false.
@@ -906,24 +903,13 @@ CLASS zcl_abapgit_flow_logic IMPLEMENTATION.
 
       IF lv_previous_key <> ls_feature-repo-key.
         li_repo_online ?= zcl_abapgit_repo_srv=>get_instance( )->get( ls_feature-repo-key ).
-        lv_url = li_repo_online->get_url( ).
-
-        FIND FIRST OCCURRENCE OF REGEX 'github\.com\/([^\/]+)\/([^\/]+)'
-          IN lv_url
-          SUBMATCHES lv_user lv_repo ##REGEX_POSIX.
-        IF sy-subrc <> 0.
+        lo_github = zcl_abapgit_pr_enum_github=>create_by_url(
+          iv_url        = li_repo_online->get_url( )
+          ii_http_agent = zcl_abapgit_http_agent=>create( ) ).
+        IF lo_github IS NOT BOUND.
           rs_result-skipped = rs_result-skipped + 1.
           CONTINUE.
         ENDIF.
-        lv_repo = replace(
-          val = lv_repo
-          regex = '\.git$'
-          with = '' ) ##REGEX_POSIX.
-
-        CREATE OBJECT lo_github
-          EXPORTING
-            iv_user_and_repo = |{ lv_user }/{ lv_repo }|
-            ii_http_agent    = zcl_abapgit_http_agent=>create( ).
         lv_previous_key = ls_feature-repo-key.
       ENDIF.
 

@@ -7,10 +7,38 @@ CLASS zcl_abapgit_pr_enum_github DEFINITION
 
     INTERFACES zif_abapgit_pr_enum_provider .
 
+    TYPES:
+      BEGIN OF ty_repo_url,
+        web_url       TYPE string,
+        api_url       TYPE string,
+        graphql_url   TYPE string,
+        user_and_repo TYPE string,
+      END OF ty_repo_url.
+
+    " Returns initial if the url does not point to a GitHub repository,
+    " supported: github.com and GitHub Enterprise Cloud (*.ghe.com)
+    CLASS-METHODS parse_url
+      IMPORTING
+        !iv_url       TYPE string
+      RETURNING
+        VALUE(rs_url) TYPE ty_repo_url.
+
+    " Returns unbound if the url does not point to a GitHub repository
+    CLASS-METHODS create_by_url
+      IMPORTING
+        !iv_url          TYPE string
+        !ii_http_agent   TYPE REF TO zif_abapgit_http_agent
+      RETURNING
+        VALUE(ro_github) TYPE REF TO zcl_abapgit_pr_enum_github
+      RAISING
+        zcx_abapgit_exception.
+
+    " iv_web_url: scheme and host of the GitHub instance, eg. https://octocorp.ghe.com
     METHODS constructor
       IMPORTING
         !iv_user_and_repo TYPE string
         !ii_http_agent    TYPE REF TO zif_abapgit_http_agent
+        !iv_web_url       TYPE string DEFAULT 'https://github.com'
       RAISING
         zcx_abapgit_exception.
 
@@ -95,8 +123,16 @@ CLASS zcl_abapgit_pr_enum_github DEFINITION
       END OF ty_info.
 
     DATA mi_http_agent TYPE REF TO zif_abapgit_http_agent.
+    DATA mv_api_url TYPE string.
+    DATA mv_graphql_url TYPE string.
     DATA mv_repo_url TYPE string.
     DATA mv_user_and_repo TYPE string.
+
+    CLASS-METHODS build_api_urls
+      IMPORTING
+        !iv_web_url TYPE string
+      CHANGING
+        !cs_url     TYPE ty_repo_url.
 
     METHODS fetch_repo_by_url
       IMPORTING
@@ -132,13 +168,105 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD build_api_urls.
+
+    DATA lv_scheme TYPE string.
+    DATA lv_host   TYPE string.
+
+    FIND FIRST OCCURRENCE OF REGEX '^(https?)://([^/]+)'
+      IN iv_web_url IGNORING CASE
+      SUBMATCHES lv_scheme lv_host ##REGEX_POSIX.
+    IF sy-subrc <> 0.
+      lv_scheme = 'https'.
+      lv_host   = iv_web_url.
+    ENDIF.
+    lv_scheme = to_lower( lv_scheme ).
+    lv_host   = to_lower( lv_host ).
+
+    cs_url-web_url = |{ lv_scheme }://{ lv_host }|.
+
+    IF lv_host CP '*.ghe.com'.
+      " GitHub Enterprise Cloud with data residency, api.SUBDOMAIN.ghe.com
+      cs_url-api_url     = |{ lv_scheme }://api.{ lv_host }|.
+      cs_url-graphql_url = |{ cs_url-api_url }/graphql|.
+    ELSE.
+      " https://docs.github.com/en/rest/quickstart
+      cs_url-api_url     = 'https://api.github.com'.
+      cs_url-graphql_url = 'https://api.github.com/graphql'.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD create_by_url.
+
+    DATA ls_url TYPE ty_repo_url.
+
+    ls_url = parse_url( iv_url ).
+    IF ls_url IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    CREATE OBJECT ro_github
+      EXPORTING
+        iv_user_and_repo = ls_url-user_and_repo
+        ii_http_agent    = ii_http_agent
+        iv_web_url       = ls_url-web_url.
+
+  ENDMETHOD.
+
+
+  METHOD parse_url.
+
+    DATA lv_scheme TYPE string.
+    DATA lv_host   TYPE string.
+    DATA lv_user   TYPE string.
+    DATA lv_repo   TYPE string.
+
+    FIND FIRST OCCURRENCE OF REGEX '^(https?)://(?:[^@/]+@)?([^/]+)/([^/]+)/([^/?#]+)'
+      IN iv_url IGNORING CASE
+      SUBMATCHES lv_scheme lv_host lv_user lv_repo ##REGEX_POSIX.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    lv_host = to_lower( lv_host ).
+    IF lv_host <> 'github.com' AND lv_host NP '*.github.com' AND lv_host NP '*.ghe.com'.
+      RETURN.
+    ENDIF.
+
+    lv_repo = replace(
+      val   = lv_repo
+      regex = '\.git$'
+      with  = '' ) ##REGEX_POSIX.
+
+    rs_url-user_and_repo = |{ lv_user }/{ lv_repo }|.
+
+    build_api_urls(
+      EXPORTING
+        iv_web_url = |{ lv_scheme }://{ lv_host }|
+      CHANGING
+        cs_url     = rs_url ).
+
+  ENDMETHOD.
+
+
   METHOD constructor.
 
+    DATA ls_url    TYPE ty_repo_url.
     DATA lv_search TYPE string.
 
+    build_api_urls(
+      EXPORTING
+        iv_web_url = iv_web_url
+      CHANGING
+        cs_url     = ls_url ).
+
     mv_user_and_repo = iv_user_and_repo.
-    mv_repo_url   = |https://api.github.com/repos/{ iv_user_and_repo }|.
-    mi_http_agent = ii_http_agent.
+    mv_api_url       = ls_url-api_url.
+    mv_graphql_url   = ls_url-graphql_url.
+    mv_repo_url      = |{ mv_api_url }/repos/{ iv_user_and_repo }|.
+    mi_http_agent    = ii_http_agent.
     mi_http_agent->global_headers( )->set(
       iv_key = 'Accept'
       iv_val = 'application/vnd.github.v3+json' ).
@@ -154,8 +282,7 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
         iv_val = zcl_abapgit_login_manager=>get( mv_repo_url ) ).
     ELSE.
 * fallback, try searching for the git credentials
-      lv_search = mv_repo_url.
-      REPLACE FIRST OCCURRENCE OF 'api.github.com/repos' IN lv_search WITH 'github.com'.
+      lv_search = |{ ls_url-web_url }/{ iv_user_and_repo }|.
       IF zcl_abapgit_login_manager=>get( lv_search ) IS NOT INITIAL.
         mi_http_agent->global_headers( )->set(
           iv_key = 'Authorization'
@@ -362,7 +489,7 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
       |\{ pullRequestId: \\"{ lv_node_id }\\" \}) \{ pullRequest \{ id \} \} \}" \}|.
 
     li_response = mi_http_agent->request(
-      iv_url     = 'https://api.github.com/graphql'
+      iv_url     = mv_graphql_url
       iv_method  = zif_abapgit_http_agent=>c_methods-post
       iv_payload = lv_json ).
 
@@ -590,9 +717,9 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
 
     " repo for organization or authenticated user
     IF iv_is_org = abap_true.
-      lv_url = |https://api.github.com/orgs/{ lv_owner }/repos|.
+      lv_url = |{ mv_api_url }/orgs/{ lv_owner }/repos|.
     ELSE.
-      lv_url = |https://api.github.com/user/repos|.
+      lv_url = |{ mv_api_url }/user/repos|.
     ENDIF.
 
     IF iv_private = abap_true.
