@@ -36,7 +36,6 @@ CLASS zcl_abapgit_gui_page_cr_repo DEFINITION
     DATA mo_validation_log TYPE REF TO zcl_abapgit_string_map.
     DATA mo_form_util      TYPE REF TO zcl_abapgit_html_form_utils.
     DATA mv_url TYPE string.
-    DATA mv_web_url        TYPE string VALUE 'https://github.com'.
     DATA mo_caller_form    TYPE REF TO zcl_abapgit_string_map.
     DATA mv_caller_field   TYPE string.
 
@@ -147,16 +146,14 @@ CLASS zcl_abapgit_gui_page_cr_repo IMPLEMENTATION.
 
   METHOD set_defaults.
 
-    DATA ls_github TYPE zcl_abapgit_pr_enum_github=>ty_repo_url.
+    DATA lv_rest TYPE string ##NEEDED.
     DATA lv_org TYPE string.
     DATA lv_name TYPE string.
 
-    ls_github = zcl_abapgit_pr_enum_github=>parse_url( mv_url ).
-    IF ls_github IS NOT INITIAL.
-      SPLIT ls_github-user_and_repo AT '/' INTO lv_org lv_name.
-
-      mv_web_url = ls_github-web_url.
-
+    FIND ALL OCCURRENCES OF REGEX 'github\.com\/([^\/]+)\/([^\/]+)'
+      IN mv_url
+      SUBMATCHES lv_org lv_name ##REGEX_POSIX.
+    IF sy-subrc = 0.
       mo_form_data->set(
         iv_key = c_id-user_or_org
         iv_val = lv_org ).
@@ -175,9 +172,8 @@ CLASS zcl_abapgit_gui_page_cr_repo IMPLEMENTATION.
 
   METHOD zif_abapgit_gui_event_handler~on_event.
 
-    DATA lv_url    TYPE string.
-    DATA lv_msg    TYPE string.
-    DATA ls_github TYPE zcl_abapgit_pr_enum_github=>ty_repo_url.
+    DATA lv_url TYPE string.
+    DATA lv_msg TYPE string.
 
     mo_form_data = mo_form_util->normalize( ii_event->form_data( ) ).
 
@@ -188,11 +184,10 @@ CLASS zcl_abapgit_gui_page_cr_repo IMPLEMENTATION.
         IF mo_validation_log->is_empty( ) = abap_true.
 
           " So far, this is only implemented for GitHub
-          lv_url = |{ mv_web_url }/{ mo_form_data->get( c_id-user_or_org ) }/{ mo_form_data->get( c_id-name ) }|.
-          ls_github = zcl_abapgit_pr_enum_github=>parse_url( lv_url ).
-
           " The following trigges a login which is required for the API call to work
-          zcl_abapgit_http=>create_by_url( |{ ls_github-api_url }/user/repos| ).
+          zcl_abapgit_http=>create_by_url( 'https://api.github.com/user/repos' ).
+
+          lv_url = |https://github.com/{ mo_form_data->get( c_id-user_or_org ) }/{ mo_form_data->get( c_id-name ) }|.
 
           zcl_abapgit_pr_enumerator=>new( lv_url )->create_repository(
             iv_description = mo_form_data->get( c_id-description )
