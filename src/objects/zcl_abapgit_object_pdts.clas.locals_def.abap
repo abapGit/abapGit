@@ -26,6 +26,7 @@ INTERFACE lif_task_definition.
          ty_hrs1221_tt TYPE STANDARD TABLE OF hrs1221 WITH DEFAULT KEY.
 
   TYPES: BEGIN OF ty_extra_data,
+           hrs1002 TYPE ty_hrs1002_tt,
            hrs1200 TYPE ty_hrs1200_tt,
            hrs1202 TYPE ty_hrs1202_tt,
            hrs1213 TYPE ty_hrs1213_tt,

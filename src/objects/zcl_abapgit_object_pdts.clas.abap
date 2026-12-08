@@ -18,10 +18,23 @@ CLASS zcl_abapgit_object_pdts DEFINITION
     METHODS zif_abapgit_object~delete REDEFINITION.
     METHODS zif_abapgit_object~serialize REDEFINITION.
     METHODS zif_abapgit_object~deserialize REDEFINITION.
+    METHODS zif_abapgit_object~get_metadata REDEFINITION.
 
   PROTECTED SECTION.
 
   PRIVATE SECTION.
+
+    " v1.1.0 files contain every node: a missing CONTAINER_TEXTS, EXTRA_DATA or TEXTS node means
+    " "no rows". Older files never had them, so their absence must not delete anything.
+    CONSTANTS c_serializer_version TYPE string VALUE 'v1.1.0'.
+
+    CONSTANTS:
+      BEGIN OF c_scope,
+        all               TYPE c LENGTH 1 VALUE 'A',
+        main_descriptions TYPE c LENGTH 1 VALUE 'M',
+        translations      TYPE c LENGTH 1 VALUE 'T',
+        container_texts   TYPE c LENGTH 1 VALUE 'C',
+      END OF c_scope.
 
     DATA mv_objid TYPE hrobjid.
 
@@ -47,7 +60,8 @@ CLASS zcl_abapgit_object_pdts DEFINITION
 
     METHODS deserialize_container_texts
       IMPORTING
-        io_xml TYPE REF TO zif_abapgit_xml_input
+        io_xml      TYPE REF TO zif_abapgit_xml_input
+        iv_complete TYPE abap_bool
       RAISING
         zcx_abapgit_exception.
 
@@ -59,7 +73,8 @@ CLASS zcl_abapgit_object_pdts DEFINITION
 
     METHODS deserialize_extra_data
       IMPORTING
-        io_xml TYPE REF TO zif_abapgit_xml_input
+        io_xml      TYPE REF TO zif_abapgit_xml_input
+        iv_complete TYPE abap_bool
       RAISING
         zcx_abapgit_exception.
 
@@ -71,11 +86,41 @@ CLASS zcl_abapgit_object_pdts DEFINITION
 
     METHODS deserialize_texts
       IMPORTING
-        io_xml TYPE REF TO zif_abapgit_xml_input
+        io_xml      TYPE REF TO zif_abapgit_xml_input
+        iv_complete TYPE abap_bool
       RAISING
         zcx_abapgit_exception.
 
     METHODS refresh_buffers.
+
+    METHODS is_translation_language
+      IMPORTING
+        iv_langu      TYPE langu
+      RETURNING
+        VALUE(rv_yes) TYPE abap_bool.
+
+    METHODS is_in_scope
+      IMPORTING
+        is_row        TYPE any
+        iv_scope      TYPE c
+      RETURNING
+        VALUE(rv_yes) TYPE abap_bool.
+
+    METHODS read_rows
+      IMPORTING
+        iv_table TYPE tabname
+        iv_scope TYPE c
+      EXPORTING
+        et_rows  TYPE STANDARD TABLE.
+
+    METHODS replace_rows
+      IMPORTING
+        iv_table    TYPE tabname
+        iv_scope    TYPE c
+        it_rows     TYPE STANDARD TABLE
+        iv_complete TYPE abap_bool
+      RAISING
+        zcx_abapgit_exception.
 
 ENDCLASS.
 
@@ -102,9 +147,7 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
 
   METHOD deserialize_container_texts.
 
-    DATA: lt_texts    TYPE lif_task_definition=>ty_hrs1211_tt,
-          lt_existing TYPE lif_task_definition=>ty_hrs1211_tt.
-    FIELD-SYMBOLS <ls_text> TYPE hrs1211.
+    DATA lt_texts TYPE lif_task_definition=>ty_hrs1211_tt.
 
     io_xml->read(
       EXPORTING
@@ -112,37 +155,11 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
       CHANGING
         cg_data = lt_texts ).
 
-    IF lt_texts IS INITIAL.
-      RETURN.
-    ENDIF.
-
-    SELECT * FROM hrs1211
-      INTO TABLE lt_existing
-      WHERE otype = ms_objkey-otype
-        AND objid = ms_objkey-objid
-      ORDER BY PRIMARY KEY.
-
-    LOOP AT lt_existing ASSIGNING <ls_text>.
-      IF <ls_text>-element(1) = '_'.
-        DELETE lt_existing INDEX sy-tabix.
-      ENDIF.
-    ENDLOOP.
-
-    IF lt_existing IS NOT INITIAL.
-      DELETE hrs1211 FROM TABLE lt_existing.
-    ENDIF.
-
-    LOOP AT lt_texts ASSIGNING <ls_text>.
-      <ls_text>-otype = ms_objkey-otype.
-      <ls_text>-objid = ms_objkey-objid.
-      <ls_text>-aedtm = sy-datum.
-      <ls_text>-uname = sy-uname.
-    ENDLOOP.
-
-    MODIFY hrs1211 FROM TABLE lt_texts.
-    IF sy-subrc <> 0.
-      zcx_abapgit_exception=>raise( 'Error updating HRS1211 container texts' ).
-    ENDIF.
+    replace_rows(
+      iv_table    = 'HRS1211'
+      iv_scope    = c_scope-container_texts
+      it_rows     = lt_texts
+      iv_complete = iv_complete ).
 
   ENDMETHOD.
 
@@ -151,84 +168,40 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
 
     DATA ls_extra TYPE lif_task_definition=>ty_extra_data.
 
-    FIELD-SYMBOLS: <ls_1200> TYPE hrs1200,
-                   <ls_1202> TYPE hrs1202,
-                   <ls_1213> TYPE hrs1213,
-                   <ls_1216> TYPE hrs1216,
-                   <ls_1220> TYPE hrs1220,
-                   <ls_1221> TYPE hrs1221.
-
     io_xml->read(
       EXPORTING
         iv_name = 'EXTRA_DATA'
       CHANGING
         cg_data = ls_extra ).
 
-    DELETE FROM hrs1200 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
-    LOOP AT ls_extra-hrs1200 ASSIGNING <ls_1200>.
-      <ls_1200>-otype = ms_objkey-otype.
-      <ls_1200>-objid = ms_objkey-objid.
-      <ls_1200>-aedtm = sy-datum.
-      <ls_1200>-uname = sy-uname.
-    ENDLOOP.
-    IF ls_extra-hrs1200 IS NOT INITIAL.
-      INSERT hrs1200 FROM TABLE ls_extra-hrs1200.
-    ENDIF.
-
-    DELETE FROM hrs1202 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
-    LOOP AT ls_extra-hrs1202 ASSIGNING <ls_1202>.
-      <ls_1202>-otype = ms_objkey-otype.
-      <ls_1202>-objid = ms_objkey-objid.
-      <ls_1202>-aedtm = sy-datum.
-      <ls_1202>-uname = sy-uname.
-    ENDLOOP.
-    IF ls_extra-hrs1202 IS NOT INITIAL.
-      INSERT hrs1202 FROM TABLE ls_extra-hrs1202.
-    ENDIF.
-
-    DELETE FROM hrs1213 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
-    LOOP AT ls_extra-hrs1213 ASSIGNING <ls_1213>.
-      <ls_1213>-otype = ms_objkey-otype.
-      <ls_1213>-objid = ms_objkey-objid.
-      <ls_1213>-aedtm = sy-datum.
-      <ls_1213>-uname = sy-uname.
-    ENDLOOP.
-    IF ls_extra-hrs1213 IS NOT INITIAL.
-      INSERT hrs1213 FROM TABLE ls_extra-hrs1213.
-    ENDIF.
-
-    DELETE FROM hrs1216 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
-    LOOP AT ls_extra-hrs1216 ASSIGNING <ls_1216>.
-      <ls_1216>-otype = ms_objkey-otype.
-      <ls_1216>-objid = ms_objkey-objid.
-      <ls_1216>-aedtm = sy-datum.
-      <ls_1216>-uname = sy-uname.
-    ENDLOOP.
-    IF ls_extra-hrs1216 IS NOT INITIAL.
-      INSERT hrs1216 FROM TABLE ls_extra-hrs1216.
-    ENDIF.
-
-    DELETE FROM hrs1220 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
-    LOOP AT ls_extra-hrs1220 ASSIGNING <ls_1220>.
-      <ls_1220>-otype = ms_objkey-otype.
-      <ls_1220>-objid = ms_objkey-objid.
-      <ls_1220>-aedtm = sy-datum.
-      <ls_1220>-uname = sy-uname.
-    ENDLOOP.
-    IF ls_extra-hrs1220 IS NOT INITIAL.
-      INSERT hrs1220 FROM TABLE ls_extra-hrs1220.
-    ENDIF.
-
-    DELETE FROM hrs1221 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
-    LOOP AT ls_extra-hrs1221 ASSIGNING <ls_1221>.
-      <ls_1221>-otype = ms_objkey-otype.
-      <ls_1221>-objid = ms_objkey-objid.
-      <ls_1221>-aedtm = sy-datum.
-      <ls_1221>-uname = sy-uname.
-    ENDLOOP.
-    IF ls_extra-hrs1221 IS NOT INITIAL.
-      INSERT hrs1221 FROM TABLE ls_extra-hrs1221.
-    ENDIF.
+    replace_rows( iv_table    = 'HRS1002'
+                  iv_scope    = c_scope-main_descriptions
+                  it_rows     = ls_extra-hrs1002
+                  iv_complete = iv_complete ).
+    replace_rows( iv_table    = 'HRS1200'
+                  iv_scope    = c_scope-all
+                  it_rows     = ls_extra-hrs1200
+                  iv_complete = iv_complete ).
+    replace_rows( iv_table    = 'HRS1202'
+                  iv_scope    = c_scope-all
+                  it_rows     = ls_extra-hrs1202
+                  iv_complete = iv_complete ).
+    replace_rows( iv_table    = 'HRS1213'
+                  iv_scope    = c_scope-all
+                  it_rows     = ls_extra-hrs1213
+                  iv_complete = iv_complete ).
+    replace_rows( iv_table    = 'HRS1216'
+                  iv_scope    = c_scope-all
+                  it_rows     = ls_extra-hrs1216
+                  iv_complete = iv_complete ).
+    replace_rows( iv_table    = 'HRS1220'
+                  iv_scope    = c_scope-all
+                  it_rows     = ls_extra-hrs1220
+                  iv_complete = iv_complete ).
+    replace_rows( iv_table    = 'HRS1221'
+                  iv_scope    = c_scope-all
+                  it_rows     = ls_extra-hrs1221
+                  iv_complete = iv_complete ).
 
   ENDMETHOD.
 
@@ -237,57 +210,24 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
 
     DATA ls_texts TYPE lif_task_definition=>ty_texts_data.
 
-    FIELD-SYMBOLS: <ls_1000> TYPE hrs1000,
-                   <ls_1002> TYPE hrs1002,
-                   <ls_1206> TYPE hrs1206.
-
     io_xml->read(
       EXPORTING
         iv_name = 'TEXTS'
       CHANGING
         cg_data = ls_texts ).
 
-    DELETE FROM hrs1000
-      WHERE otype = ms_objkey-otype
-        AND objid = ms_objkey-objid
-        AND langu <> mv_language.
-    IF ls_texts-hrs1000 IS NOT INITIAL.
-      LOOP AT ls_texts-hrs1000 ASSIGNING <ls_1000>.
-        <ls_1000>-otype = ms_objkey-otype.
-        <ls_1000>-objid = ms_objkey-objid.
-        <ls_1000>-aedtm = sy-datum.
-        <ls_1000>-uname = sy-uname.
-      ENDLOOP.
-      MODIFY hrs1000 FROM TABLE ls_texts-hrs1000.
-    ENDIF.
-
-    DELETE FROM hrs1002
-      WHERE otype = ms_objkey-otype
-        AND objid = ms_objkey-objid
-        AND ( langu <> mv_language OR subty <> '0120' ).
-    IF ls_texts-hrs1002 IS NOT INITIAL.
-      LOOP AT ls_texts-hrs1002 ASSIGNING <ls_1002>.
-        <ls_1002>-otype = ms_objkey-otype.
-        <ls_1002>-objid = ms_objkey-objid.
-        <ls_1002>-aedtm = sy-datum.
-        <ls_1002>-uname = sy-uname.
-      ENDLOOP.
-      MODIFY hrs1002 FROM TABLE ls_texts-hrs1002.
-    ENDIF.
-
-    DELETE FROM hrs1206
-      WHERE otype = ms_objkey-otype
-        AND objid = ms_objkey-objid
-        AND langu <> mv_language.
-    IF ls_texts-hrs1206 IS NOT INITIAL.
-      LOOP AT ls_texts-hrs1206 ASSIGNING <ls_1206>.
-        <ls_1206>-otype = ms_objkey-otype.
-        <ls_1206>-objid = ms_objkey-objid.
-        <ls_1206>-aedtm = sy-datum.
-        <ls_1206>-uname = sy-uname.
-      ENDLOOP.
-      MODIFY hrs1206 FROM TABLE ls_texts-hrs1206.
-    ENDIF.
+    replace_rows( iv_table    = 'HRS1000'
+                  iv_scope    = c_scope-translations
+                  it_rows     = ls_texts-hrs1000
+                  iv_complete = iv_complete ).
+    replace_rows( iv_table    = 'HRS1002'
+                  iv_scope    = c_scope-translations
+                  it_rows     = ls_texts-hrs1002
+                  iv_complete = iv_complete ).
+    replace_rows( iv_table    = 'HRS1206'
+                  iv_scope    = c_scope-translations
+                  it_rows     = ls_texts-hrs1206
+                  iv_complete = iv_complete ).
 
   ENDMETHOD.
 
@@ -397,6 +337,94 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD is_in_scope.
+
+    DATA: lv_langu   TYPE langu,
+          lv_element TYPE swc_elem.
+
+    FIELD-SYMBOLS <lv_value> TYPE any.
+
+    ASSIGN COMPONENT 'LANGU' OF STRUCTURE is_row TO <lv_value>.
+    IF sy-subrc = 0.
+      lv_langu = <lv_value>.
+    ENDIF.
+
+    CASE iv_scope.
+      WHEN c_scope-all.
+        rv_yes = abap_true.
+      WHEN c_scope-main_descriptions.
+        " Descriptions other than the main one (0120) are content, not translations
+        ASSIGN COMPONENT 'SUBTY' OF STRUCTURE is_row TO <lv_value>.
+        IF sy-subrc = 0 AND lv_langu = mv_language AND <lv_value> <> '0120'.
+          rv_yes = abap_true.
+        ENDIF.
+      WHEN c_scope-translations.
+        rv_yes = is_translation_language( lv_langu ).
+      WHEN c_scope-container_texts.
+        " System elements (_*) are maintained by the workflow runtime
+        ASSIGN COMPONENT 'ELEMENT' OF STRUCTURE is_row TO <lv_value>.
+        IF sy-subrc = 0.
+          lv_element = <lv_value>.
+        ENDIF.
+        IF lv_element(1) <> '_' AND
+            ( lv_langu = mv_language OR is_translation_language( lv_langu ) = abap_true ).
+          rv_yes = abap_true.
+        ENDIF.
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD is_translation_language.
+
+    DATA lt_language_filter TYPE zif_abapgit_environment=>ty_system_language_filter.
+
+    IF iv_langu = mv_language OR mo_i18n_params->ms_params-main_language_only = abap_true.
+      RETURN.
+    ENDIF.
+
+    lt_language_filter = mo_i18n_params->build_language_filter( ).
+    rv_yes = boolc( iv_langu IN lt_language_filter ).
+
+  ENDMETHOD.
+
+
+  METHOD read_rows.
+
+    DATA: lv_where TYPE string,
+          lv_tabix TYPE i.
+
+    FIELD-SYMBOLS: <ls_row>   TYPE any,
+                   <lv_value> TYPE any.
+
+    CLEAR et_rows.
+
+    lv_where = |OTYPE = '{ ms_objkey-otype }' AND OBJID = '{ ms_objkey-objid }'|.
+
+    SELECT * FROM (iv_table)
+      INTO TABLE et_rows
+      WHERE (lv_where)
+      ORDER BY PRIMARY KEY.
+
+    LOOP AT et_rows ASSIGNING <ls_row>.
+      lv_tabix = sy-tabix.
+      IF is_in_scope( is_row   = <ls_row>
+                      iv_scope = iv_scope ) = abap_false.
+        DELETE et_rows INDEX lv_tabix.
+        CONTINUE.
+      ENDIF.
+      ASSIGN COMPONENT 'AEDTM' OF STRUCTURE <ls_row> TO <lv_value>.
+      IF sy-subrc = 0.
+        CLEAR <lv_value>.
+      ENDIF.
+      ASSIGN COMPONENT 'UNAME' OF STRUCTURE <ls_row> TO <lv_value>.
+      IF sy-subrc = 0.
+        CLEAR <lv_value>.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
   METHOD refresh_buffers.
 
     CALL FUNCTION 'RH_REFRESH_HRS_BUFFER'
@@ -409,25 +437,74 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD replace_rows.
+
+    DATA: lr_existing TYPE REF TO data,
+          lr_rows     TYPE REF TO data,
+          lv_tabix    TYPE i.
+
+    FIELD-SYMBOLS: <lt_existing> TYPE STANDARD TABLE,
+                   <lt_rows>     TYPE STANDARD TABLE,
+                   <ls_row>      TYPE any,
+                   <lv_value>    TYPE any.
+
+    " Files before v1.1.0 never contained these rows, so leave the system's rows alone
+    IF iv_complete = abap_false AND it_rows IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    CREATE DATA lr_existing TYPE STANDARD TABLE OF (iv_table).
+    ASSIGN lr_existing->* TO <lt_existing>.
+
+    read_rows( EXPORTING iv_table = iv_table
+                         iv_scope = iv_scope
+               IMPORTING et_rows  = <lt_existing> ).
+
+    IF <lt_existing> IS NOT INITIAL.
+      DELETE (iv_table) FROM TABLE <lt_existing>.
+    ENDIF.
+
+    CREATE DATA lr_rows TYPE STANDARD TABLE OF (iv_table).
+    ASSIGN lr_rows->* TO <lt_rows>.
+    <lt_rows> = it_rows.
+
+    LOOP AT <lt_rows> ASSIGNING <ls_row>.
+      lv_tabix = sy-tabix.
+      ASSIGN COMPONENT 'OTYPE' OF STRUCTURE <ls_row> TO <lv_value>.
+      <lv_value> = ms_objkey-otype.
+      ASSIGN COMPONENT 'OBJID' OF STRUCTURE <ls_row> TO <lv_value>.
+      <lv_value> = ms_objkey-objid.
+      IF is_in_scope( is_row   = <ls_row>
+                      iv_scope = iv_scope ) = abap_false.
+        DELETE <lt_rows> INDEX lv_tabix.
+        CONTINUE.
+      ENDIF.
+      ASSIGN COMPONENT 'AEDTM' OF STRUCTURE <ls_row> TO <lv_value>.
+      IF sy-subrc = 0.
+        <lv_value> = sy-datum.
+      ENDIF.
+      ASSIGN COMPONENT 'UNAME' OF STRUCTURE <ls_row> TO <lv_value>.
+      IF sy-subrc = 0.
+        <lv_value> = sy-uname.
+      ENDIF.
+    ENDLOOP.
+
+    IF <lt_rows> IS NOT INITIAL.
+      MODIFY (iv_table) FROM TABLE <lt_rows>.
+      IF sy-subrc <> 0.
+        zcx_abapgit_exception=>raise( |Error updating { iv_table }| ).
+      ENDIF.
+    ENDIF.
+
+  ENDMETHOD.
+
   METHOD serialize_container_texts.
 
     DATA lt_texts TYPE lif_task_definition=>ty_hrs1211_tt.
-    FIELD-SYMBOLS <ls_text> TYPE hrs1211.
 
-    SELECT * FROM hrs1211
-      INTO TABLE lt_texts
-      WHERE otype = ms_objkey-otype
-        AND objid = ms_objkey-objid
-      ORDER BY PRIMARY KEY.
-
-    LOOP AT lt_texts ASSIGNING <ls_text>.
-      IF <ls_text>-element(1) = '_'.
-        DELETE lt_texts INDEX sy-tabix.
-        CONTINUE.
-      ENDIF.
-      CLEAR: <ls_text>-aedtm,
-             <ls_text>-uname.
-    ENDLOOP.
+    read_rows( EXPORTING iv_table = 'HRS1211'
+                         iv_scope = c_scope-container_texts
+               IMPORTING et_rows  = lt_texts ).
 
     IF lt_texts IS NOT INITIAL.
       io_xml->add(
@@ -442,54 +519,27 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
 
     DATA ls_extra TYPE lif_task_definition=>ty_extra_data.
 
-    FIELD-SYMBOLS: <ls_1200> TYPE hrs1200,
-                   <ls_1202> TYPE hrs1202,
-                   <ls_1213> TYPE hrs1213,
-                   <ls_1216> TYPE hrs1216,
-                   <ls_1220> TYPE hrs1220,
-                   <ls_1221> TYPE hrs1221.
-
-    SELECT * FROM hrs1200 INTO TABLE ls_extra-hrs1200
-      WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid
-      ORDER BY PRIMARY KEY.
-    LOOP AT ls_extra-hrs1200 ASSIGNING <ls_1200>.
-      CLEAR: <ls_1200>-aedtm, <ls_1200>-uname.
-    ENDLOOP.
-
-    SELECT * FROM hrs1202 INTO TABLE ls_extra-hrs1202
-      WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid
-      ORDER BY PRIMARY KEY.
-    LOOP AT ls_extra-hrs1202 ASSIGNING <ls_1202>.
-      CLEAR: <ls_1202>-aedtm, <ls_1202>-uname.
-    ENDLOOP.
-
-    SELECT * FROM hrs1213 INTO TABLE ls_extra-hrs1213
-      WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid
-      ORDER BY PRIMARY KEY.
-    LOOP AT ls_extra-hrs1213 ASSIGNING <ls_1213>.
-      CLEAR: <ls_1213>-aedtm, <ls_1213>-uname.
-    ENDLOOP.
-
-    SELECT * FROM hrs1216 INTO TABLE ls_extra-hrs1216
-      WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid
-      ORDER BY PRIMARY KEY.
-    LOOP AT ls_extra-hrs1216 ASSIGNING <ls_1216>.
-      CLEAR: <ls_1216>-aedtm, <ls_1216>-uname.
-    ENDLOOP.
-
-    SELECT * FROM hrs1220 INTO TABLE ls_extra-hrs1220
-      WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid
-      ORDER BY PRIMARY KEY.
-    LOOP AT ls_extra-hrs1220 ASSIGNING <ls_1220>.
-      CLEAR: <ls_1220>-aedtm, <ls_1220>-uname.
-    ENDLOOP.
-
-    SELECT * FROM hrs1221 INTO TABLE ls_extra-hrs1221
-      WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid
-      ORDER BY PRIMARY KEY.
-    LOOP AT ls_extra-hrs1221 ASSIGNING <ls_1221>.
-      CLEAR: <ls_1221>-aedtm, <ls_1221>-uname.
-    ENDLOOP.
+    read_rows( EXPORTING iv_table = 'HRS1002'
+                         iv_scope = c_scope-main_descriptions
+               IMPORTING et_rows  = ls_extra-hrs1002 ).
+    read_rows( EXPORTING iv_table = 'HRS1200'
+                         iv_scope = c_scope-all
+               IMPORTING et_rows  = ls_extra-hrs1200 ).
+    read_rows( EXPORTING iv_table = 'HRS1202'
+                         iv_scope = c_scope-all
+               IMPORTING et_rows  = ls_extra-hrs1202 ).
+    read_rows( EXPORTING iv_table = 'HRS1213'
+                         iv_scope = c_scope-all
+               IMPORTING et_rows  = ls_extra-hrs1213 ).
+    read_rows( EXPORTING iv_table = 'HRS1216'
+                         iv_scope = c_scope-all
+               IMPORTING et_rows  = ls_extra-hrs1216 ).
+    read_rows( EXPORTING iv_table = 'HRS1220'
+                         iv_scope = c_scope-all
+               IMPORTING et_rows  = ls_extra-hrs1220 ).
+    read_rows( EXPORTING iv_table = 'HRS1221'
+                         iv_scope = c_scope-all
+               IMPORTING et_rows  = ls_extra-hrs1221 ).
 
     IF ls_extra IS NOT INITIAL.
       io_xml->add(
@@ -504,36 +554,15 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
 
     DATA ls_texts TYPE lif_task_definition=>ty_texts_data.
 
-    FIELD-SYMBOLS: <ls_1000> TYPE hrs1000,
-                   <ls_1002> TYPE hrs1002,
-                   <ls_1206> TYPE hrs1206.
-
-    SELECT * FROM hrs1000 INTO TABLE ls_texts-hrs1000
-      WHERE otype = ms_objkey-otype
-        AND objid = ms_objkey-objid
-        AND langu <> mv_language
-      ORDER BY PRIMARY KEY.
-    LOOP AT ls_texts-hrs1000 ASSIGNING <ls_1000>.
-      CLEAR: <ls_1000>-aedtm, <ls_1000>-uname.
-    ENDLOOP.
-
-    SELECT * FROM hrs1002 INTO TABLE ls_texts-hrs1002
-      WHERE otype = ms_objkey-otype
-        AND objid = ms_objkey-objid
-        AND ( langu <> mv_language OR subty <> '0120' )
-      ORDER BY PRIMARY KEY.
-    LOOP AT ls_texts-hrs1002 ASSIGNING <ls_1002>.
-      CLEAR: <ls_1002>-aedtm, <ls_1002>-uname.
-    ENDLOOP.
-
-    SELECT * FROM hrs1206 INTO TABLE ls_texts-hrs1206
-      WHERE otype = ms_objkey-otype
-        AND objid = ms_objkey-objid
-        AND langu <> mv_language
-      ORDER BY PRIMARY KEY.
-    LOOP AT ls_texts-hrs1206 ASSIGNING <ls_1206>.
-      CLEAR: <ls_1206>-aedtm, <ls_1206>-uname.
-    ENDLOOP.
+    read_rows( EXPORTING iv_table = 'HRS1000'
+                         iv_scope = c_scope-translations
+               IMPORTING et_rows  = ls_texts-hrs1000 ).
+    read_rows( EXPORTING iv_table = 'HRS1002'
+                         iv_scope = c_scope-translations
+               IMPORTING et_rows  = ls_texts-hrs1002 ).
+    read_rows( EXPORTING iv_table = 'HRS1206'
+                         iv_scope = c_scope-translations
+               IMPORTING et_rows  = ls_texts-hrs1206 ).
 
     IF ls_texts IS NOT INITIAL.
       io_xml->add(
@@ -553,7 +582,10 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
         commit_flg   = abap_false
       EXCEPTIONS
         no_authority = 1
-        OTHERS       = 2 ##FM_SUBRC_OK.
+        OTHERS       = 2.
+    IF sy-subrc <> 0.
+      zcx_abapgit_exception=>raise_t100( ).
+    ENDIF.
 
     DELETE FROM hrs1000 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
     DELETE FROM hrs1002 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
@@ -578,7 +610,8 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
       iv_obj_name  = ms_item-obj_name
       iv_package   = iv_package
       iv_transport = iv_transport
-      iv_language  = mv_language ).
+      iv_language  = mv_language
+      iv_mode      = zif_abapgit_cts_api=>c_transport_mode-delete ).
 
     tadir_delete( ).
 
@@ -591,6 +624,7 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
 
     DATA: ls_task       TYPE lif_task_definition=>ty_task_data,
           lv_xml_string TYPE xstring,
+          lv_complete   TYPE abap_bool,
           li_task       TYPE REF TO lif_task_definition.
 
     io_xml->read( EXPORTING iv_name = 'PDTS'
@@ -622,14 +656,26 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
     li_task->save( iv_package ).
     li_task->save_method_binding( ).
 
-    deserialize_container_texts( io_xml ).
-    deserialize_extra_data( io_xml ).
-    deserialize_texts( io_xml ).
+    lv_complete = boolc( io_xml->get_metadata( )-version = c_serializer_version ).
+
+    deserialize_container_texts( io_xml      = io_xml
+                                 iv_complete = lv_complete ).
+    deserialize_extra_data( io_xml      = io_xml
+                            iv_complete = lv_complete ).
+    deserialize_texts( io_xml      = io_xml
+                       iv_complete = lv_complete ).
 
     refresh_buffers( ).
 
   ENDMETHOD.
 
+
+  METHOD zif_abapgit_object~get_metadata.
+
+    rs_metadata = super->zif_abapgit_object~get_metadata( ).
+    rs_metadata-version = c_serializer_version.
+
+  ENDMETHOD.
 
   METHOD zif_abapgit_object~serialize.
 

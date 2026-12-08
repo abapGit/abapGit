@@ -70,11 +70,15 @@ CLASS ltc_smoke_test IMPLEMENTATION.
   METHOD run_simple_methods.
 
     DATA lt_all_objects TYPE zif_abapgit_definitions=>ty_items_tt.
+    DATA ls_metadata TYPE zif_abapgit_definitions=>ty_metadata.
 
     mo_cut->get_comparator( ).
     mo_cut->get_deserialize_order( lt_all_objects ).
     mo_cut->get_deserialize_steps( ).
-    mo_cut->get_metadata( ).
+    ls_metadata = mo_cut->get_metadata( ).
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_metadata-version
+      exp = 'v1.1.0' ).
     mo_cut->is_active( ).
     cl_abap_unit_assert=>assert_equals(
       act = mo_cut->exists( )
