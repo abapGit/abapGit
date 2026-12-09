@@ -25,10 +25,10 @@
     ]
   },
   "devDependencies": {
-    "@abaplint/cli": "^2.120.135",
+    "@abaplint/cli": "^2.120.140",
     "@abaplint/database-sqlite": "^2.14.35",
-    "@abaplint/runtime": "^2.14.46",
-    "@abaplint/transpiler-cli": "^2.14.46",
+    "@abaplint/runtime": "^2.15.0",
+    "@abaplint/transpiler-cli": "^2.15.0",
     "@eslint/js": "^10.0.1",
     "abapmerge": "^0.16.10",
     "c8": "^12.0.0",
