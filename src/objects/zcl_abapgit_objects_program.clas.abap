@@ -59,9 +59,20 @@ CLASS zcl_abapgit_objects_program DEFINITION
     TYPES:
       ty_varikey_tt        TYPE STANDARD TABLE OF rsvarkey WITH DEFAULT KEY,
       ty_vari_dynnr_tt     TYPE STANDARD TABLE OF rsdynnr WITH DEFAULT KEY,
-      ty_vari_value_tt     TYPE STANDARD TABLE OF rsparamsl_255 WITH DEFAULT KEY,
+      ty_vari_value_255_tt TYPE STANDARD TABLE OF rsparamsl_255 WITH DEFAULT KEY,
       ty_vari_text_crea_tt TYPE STANDARD TABLE OF varit WITH DEFAULT KEY,
       ty_vari_object_tt    TYPE STANDARD TABLE OF vanz WITH DEFAULT KEY.
+    TYPES:
+      " LOW/HIGH as string to keep parameter values longer than 255 characters
+      BEGIN OF ty_vari_value,
+        selname TYPE rsparamsl_255-selname,
+        kind    TYPE rsparamsl_255-kind,
+        sign    TYPE rsparamsl_255-sign,
+        option  TYPE rsparamsl_255-option,
+        low     TYPE string,
+        high    TYPE string,
+      END OF ty_vari_value,
+      ty_vari_value_tt TYPE STANDARD TABLE OF ty_vari_value WITH DEFAULT KEY.
     TYPES:
       BEGIN OF ty_vari_text,
         langu TYPE langu,
@@ -184,6 +195,10 @@ CLASS zcl_abapgit_objects_program DEFINITION
     CONSTANTS c_sysvari_clnt        TYPE mandt      VALUE '000'.
     CONSTANTS c_sysvari_pattern_sap TYPE c LENGTH 5 VALUE 'SAP&*'.
     CONSTANTS c_sysvari_pattern_cus TYPE c LENGTH 5 VALUE 'CUS&*'.
+    " Variant values longer than this are only available via parameter P_XML_TAB
+    " of the RS_*VARIANT*_255 function modules (not available in older releases)
+    CONSTANTS c_vari_value_length   TYPE i          VALUE 255.
+    CONSTANTS c_vari_xml_tab_type   TYPE c LENGTH 30 VALUE 'RSVARI_P_XML_TAB'.
 
     METHODS:
       uncondense_flow
@@ -272,6 +287,22 @@ CLASS zcl_abapgit_objects_program DEFINITION
         it_texts   TYPE ty_vari_text_crea_tt
       RAISING
         zcx_abapgit_exception.
+    METHODS create_vari_xml_tab
+      RETURNING
+        VALUE(rr_xml_tab) TYPE REF TO data.
+    METHODS build_vari_xml_tab
+      IMPORTING
+        it_values         TYPE ty_vari_value_tt
+      RETURNING
+        VALUE(rr_xml_tab) TYPE REF TO data.
+    METHODS apply_vari_xml_tab
+      IMPORTING
+        is_vari    TYPE rsvarkey
+        it_xml_tab TYPE ANY TABLE
+      CHANGING
+        ct_values  TYPE ty_vari_value_tt
+      RAISING
+        zcx_abapgit_exception.
     METHODS delete_vari
       IMPORTING
         is_vari TYPE rsvarkey
@@ -302,6 +333,55 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
       IF <ls_tpool_out>-id = 'S'.
         <ls_tpool_out>-split = <ls_tpool_out>-entry.
         <ls_tpool_out>-entry = <ls_tpool_out>-entry+8.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD apply_vari_xml_tab.
+
+    DATA: lv_value TYPE string,
+          lx_error TYPE REF TO cx_transformation_error.
+
+    FIELD-SYMBOLS: <ls_xml>   TYPE any,
+                   <lv_name>  TYPE any,
+                   <lv_xml>   TYPE any,
+                   <ls_value> LIKE LINE OF ct_values.
+
+    " The truncated value does not tell if it was cut off (trailing blanks are lost
+    " in the conversion to string), therefore check the complete value of each parameter
+    LOOP AT it_xml_tab ASSIGNING <ls_xml>.
+      ASSIGN COMPONENT 'NAME' OF STRUCTURE <ls_xml> TO <lv_name>.
+      ASSERT sy-subrc = 0.
+      ASSIGN COMPONENT 'XML' OF STRUCTURE <ls_xml> TO <lv_xml>.
+      ASSERT sy-subrc = 0.
+
+      IF <lv_xml> IS INITIAL.
+        CONTINUE.
+      ENDIF.
+
+      READ TABLE ct_values ASSIGNING <ls_value> WITH KEY selname = <lv_name> kind = 'P'.
+      IF sy-subrc <> 0.
+        CONTINUE.
+      ENDIF.
+
+      CLEAR lv_value.
+      TRY.
+          CALL TRANSFORMATION id
+            SOURCE XML <lv_xml>
+            RESULT data = lv_value.
+        CATCH cx_transformation_error INTO lx_error.
+          zcx_abapgit_exception=>raise(
+            iv_text     = |Error reading value of parameter { <lv_name> } | &&
+                          |in variant { is_vari-variant } of report { is_vari-report }|
+            ix_previous = lx_error ).
+      ENDTRY.
+
+      " Only for long values. Shorter values are complete in VALUTAB and the
+      " XML might use a different format (for example, for dates)
+      IF strlen( lv_value ) > c_vari_value_length.
+        <ls_value>-low = lv_value.
       ENDIF.
     ENDLOOP.
 
@@ -348,38 +428,143 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD build_vari_xml_tab.
+
+    DATA: lr_xml TYPE REF TO data,
+          lv_xml TYPE xstring.
+
+    FIELD-SYMBOLS: <ls_value>   LIKE LINE OF it_values,
+                   <lt_xml_tab> TYPE STANDARD TABLE,
+                   <ls_xml>     TYPE any,
+                   <lv_name>    TYPE any,
+                   <lv_xml>     TYPE any.
+
+    " Only parameters can have values longer than 255 characters (select-options can't be strings)
+    LOOP AT it_values ASSIGNING <ls_value> WHERE kind = 'P'.
+      IF strlen( <ls_value>-low ) <= c_vari_value_length.
+        CONTINUE.
+      ENDIF.
+
+      IF rr_xml_tab IS NOT BOUND.
+        rr_xml_tab = create_vari_xml_tab( ).
+        IF rr_xml_tab IS NOT BOUND.
+          " Not supported by this release, values get truncated
+          RETURN.
+        ENDIF.
+        ASSIGN rr_xml_tab->* TO <lt_xml_tab>.
+        CREATE DATA lr_xml LIKE LINE OF <lt_xml_tab>.
+        ASSIGN lr_xml->* TO <ls_xml>.
+        ASSIGN COMPONENT 'NAME' OF STRUCTURE <ls_xml> TO <lv_name>.
+        ASSERT sy-subrc = 0.
+        ASSIGN COMPONENT 'XML' OF STRUCTURE <ls_xml> TO <lv_xml>.
+        ASSERT sy-subrc = 0.
+      ENDIF.
+
+      " Same format as CL_SVAR_PARAMETER_CONVERTER=>S_SERIALIZE_VALUE
+      CALL TRANSFORMATION id
+        SOURCE data = <ls_value>-low
+        RESULT XML lv_xml.
+
+      <lv_name> = <ls_value>-selname.
+      <lv_xml>  = lv_xml.
+      INSERT <ls_xml> INTO TABLE <lt_xml_tab>.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
   METHOD create_vari.
 
-    CALL FUNCTION 'RS_CREATE_VARIANT_255'
-      EXPORTING
-        curr_report    = is_varid-report
-        curr_variant   = is_varid-variant
-        vari_desc      = is_varid
-      TABLES
-        vari_contents  = it_values
-        vari_text      = it_texts
-        vscreens       = it_screens
-      EXCEPTIONS
-        variant_exists = 0
-        OTHERS         = 1.
+    DATA: lt_values  TYPE ty_vari_value_255_tt,
+          ls_value   LIKE LINE OF lt_values,
+          lr_xml_tab TYPE REF TO data.
+
+    FIELD-SYMBOLS: <ls_value>   LIKE LINE OF it_values,
+                   <lt_xml_tab> TYPE STANDARD TABLE.
+
+    " Values are limited to 255 characters, longer values are passed via P_XML_TAB
+    LOOP AT it_values ASSIGNING <ls_value>.
+      MOVE-CORRESPONDING <ls_value> TO ls_value.
+      INSERT ls_value INTO TABLE lt_values.
+    ENDLOOP.
+
+    lr_xml_tab = build_vari_xml_tab( it_values ).
+
+    IF lr_xml_tab IS BOUND.
+      ASSIGN lr_xml_tab->* TO <lt_xml_tab>.
+
+      CALL FUNCTION 'RS_CREATE_VARIANT_255'
+        EXPORTING
+          curr_report    = is_varid-report
+          curr_variant   = is_varid-variant
+          vari_desc      = is_varid
+          p_xml_tab      = <lt_xml_tab>
+        TABLES
+          vari_contents  = lt_values
+          vari_text      = it_texts
+          vscreens       = it_screens
+        EXCEPTIONS
+          variant_exists = 0
+          OTHERS         = 1.
+    ELSE.
+      CALL FUNCTION 'RS_CREATE_VARIANT_255'
+        EXPORTING
+          curr_report    = is_varid-report
+          curr_variant   = is_varid-variant
+          vari_desc      = is_varid
+        TABLES
+          vari_contents  = lt_values
+          vari_text      = it_texts
+          vscreens       = it_screens
+        EXCEPTIONS
+          variant_exists = 0
+          OTHERS         = 1.
+    ENDIF.
     IF sy-subrc <> 0.
       zcx_abapgit_exception=>raise_t100( ).
     ENDIF.
 
-    CALL FUNCTION 'RS_CHANGE_CREATED_VARIANT_255'
-      EXPORTING
-        curr_report   = is_varid-report
-        curr_variant  = is_varid-variant
-        vari_desc     = is_varid
-      TABLES
-        vari_contents = it_values
-        vari_text     = it_texts
-        objects       = it_objects
-      EXCEPTIONS
-        OTHERS        = 1.
+    IF lr_xml_tab IS BOUND.
+      CALL FUNCTION 'RS_CHANGE_CREATED_VARIANT_255'
+        EXPORTING
+          curr_report   = is_varid-report
+          curr_variant  = is_varid-variant
+          vari_desc     = is_varid
+          p_xml_tab     = <lt_xml_tab>
+        TABLES
+          vari_contents = lt_values
+          vari_text     = it_texts
+          objects       = it_objects
+        EXCEPTIONS
+          OTHERS        = 1.
+    ELSE.
+      CALL FUNCTION 'RS_CHANGE_CREATED_VARIANT_255'
+        EXPORTING
+          curr_report   = is_varid-report
+          curr_variant  = is_varid-variant
+          vari_desc     = is_varid
+        TABLES
+          vari_contents = lt_values
+          vari_text     = it_texts
+          objects       = it_objects
+        EXCEPTIONS
+          OTHERS        = 1.
+    ENDIF.
     IF sy-subrc <> 0.
       zcx_abapgit_exception=>raise_t100( ).
     ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD create_vari_xml_tab.
+
+    " Type does not exist in older releases
+    TRY.
+        CREATE DATA rr_xml_tab TYPE (c_vari_xml_tab_type).
+      CATCH cx_sy_create_data_error.
+        CLEAR rr_xml_tab.
+    ENDTRY.
 
   ENDMETHOD.
 
@@ -964,7 +1149,13 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
   METHOD get_vari_data.
 
     DATA: lt_language_filter TYPE zif_abapgit_environment=>ty_system_language_filter,
-          ls_language_filter LIKE LINE OF lt_language_filter.
+          ls_language_filter LIKE LINE OF lt_language_filter,
+          lt_values          TYPE ty_vari_value_255_tt,
+          ls_value           LIKE LINE OF et_values,
+          lr_xml_tab         TYPE REF TO data.
+
+    FIELD-SYMBOLS: <ls_value>   LIKE LINE OF lt_values,
+                   <lt_xml_tab> TYPE STANDARD TABLE.
 
     CLEAR: es_varid,
            et_values,
@@ -979,7 +1170,7 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
       IMPORTING
         techn_data     = es_varid
       TABLES
-        variant_values = et_values " is ignored
+        variant_values = lt_values " is ignored
       EXCEPTIONS
         OTHERS         = 1.
     IF sy-subrc <> 0.
@@ -988,7 +1179,7 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
 
     " Use variant values from CONTENTS call
     " both calls have this parameter as non-optional
-    CLEAR et_values.
+    CLEAR lt_values.
 
     IF mo_i18n_params->ms_params-main_language_only <> abap_true.
       lt_language_filter = mo_i18n_params->build_language_filter( ).
@@ -1008,18 +1199,50 @@ CLASS zcl_abapgit_objects_program IMPLEMENTATION.
         AND langu IN lt_language_filter
       ORDER BY langu.
 
-    CALL FUNCTION 'RS_VARIANT_CONTENTS_255'
-      EXPORTING
-        report         = is_vari-report
-        variant        = is_vari-variant
-        execute_direct = abap_true
-      TABLES
-        valutab        = et_values
-        objects        = et_objects
-      EXCEPTIONS
-        OTHERS         = 1.
+    " P_XML_TAB contains the complete values, VALUTAB is limited to 255 characters
+    lr_xml_tab = create_vari_xml_tab( ).
+
+    IF lr_xml_tab IS BOUND.
+      ASSIGN lr_xml_tab->* TO <lt_xml_tab>.
+
+      CALL FUNCTION 'RS_VARIANT_CONTENTS_255'
+        EXPORTING
+          report         = is_vari-report
+          variant        = is_vari-variant
+          execute_direct = abap_true
+          get_p_xml_tab  = abap_true
+        IMPORTING
+          p_xml_tab      = <lt_xml_tab>
+        TABLES
+          valutab        = lt_values
+          objects        = et_objects
+        EXCEPTIONS
+          OTHERS         = 1.
+    ELSE.
+      CALL FUNCTION 'RS_VARIANT_CONTENTS_255'
+        EXPORTING
+          report         = is_vari-report
+          variant        = is_vari-variant
+          execute_direct = abap_true
+        TABLES
+          valutab        = lt_values
+          objects        = et_objects
+        EXCEPTIONS
+          OTHERS         = 1.
+    ENDIF.
     IF sy-subrc <> 0.
       zcx_abapgit_exception=>raise_t100( ).
+    ENDIF.
+
+    LOOP AT lt_values ASSIGNING <ls_value>.
+      MOVE-CORRESPONDING <ls_value> TO ls_value.
+      INSERT ls_value INTO TABLE et_values.
+    ENDLOOP.
+
+    IF lr_xml_tab IS BOUND.
+      apply_vari_xml_tab( EXPORTING is_vari    = is_vari
+                                    it_xml_tab = <lt_xml_tab>
+                          CHANGING  ct_values  = et_values ).
     ENDIF.
 
     " reproducible order
