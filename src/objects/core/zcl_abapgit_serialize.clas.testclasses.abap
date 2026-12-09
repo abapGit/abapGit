@@ -1437,9 +1437,11 @@ CLASS ltcl_filter_unsupported DEFINITION FINAL FOR TESTING
   PRIVATE SECTION.
     DATA mo_cut TYPE REF TO zcl_abapgit_serialize.
     DATA mi_log TYPE REF TO zif_abapgit_log.
+    DATA mo_environment_double TYPE REF TO ltd_environment.
 
     METHODS:
       setup RAISING zcx_abapgit_exception,
+      teardown,
       supported_kept FOR TESTING,
       single_unsupported_logged FOR TESTING,
       multiple_unsupported_grouped FOR TESTING,
@@ -1452,10 +1454,19 @@ CLASS ltcl_filter_unsupported IMPLEMENTATION.
 
   METHOD setup.
 
+    " The constructor checks the RFC server group via the environment
+    CREATE OBJECT mo_environment_double.
+    zcl_abapgit_injector=>set_environment( mo_environment_double ).
+
     CREATE OBJECT mo_cut.
     CREATE OBJECT mi_log TYPE zcl_abapgit_log.
     mo_cut->mi_log = mi_log.
 
+  ENDMETHOD.
+
+  METHOD teardown.
+    DATA li_environment TYPE REF TO zif_abapgit_environment.
+    zcl_abapgit_injector=>set_environment( li_environment ).
   ENDMETHOD.
 
   METHOD supported_kept.
