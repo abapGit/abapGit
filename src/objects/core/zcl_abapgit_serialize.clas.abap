@@ -610,23 +610,20 @@ CLASS zcl_abapgit_serialize IMPLEMENTATION.
   METHOD filter_unsupported_objects.
 
     DATA: ls_unsupported_count TYPE ty_unsupported_count,
-          lt_supported_types   TYPE zif_abapgit_objects=>ty_types_tt,
           lt_unsupported_count TYPE ty_unsupported_count_tt.
 
     FIELD-SYMBOLS: <ls_tadir>             LIKE LINE OF ct_tadir,
                    <ls_unsupported_count> TYPE ty_unsupported_count.
 
-    lt_supported_types = zcl_abapgit_objects=>supported_list( ).
     LOOP AT ct_tadir ASSIGNING <ls_tadir>.
-      CLEAR: ls_unsupported_count.
-      READ TABLE lt_supported_types WITH KEY table_line = <ls_tadir>-object TRANSPORTING NO FIELDS.
-      IF sy-subrc = 0.
+      IF zcl_abapgit_objects=>is_type_supported( <ls_tadir>-object ) = abap_true.
         CONTINUE.
       ENDIF.
 
       READ TABLE lt_unsupported_count ASSIGNING <ls_unsupported_count>
                                       WITH TABLE KEY obj_type = <ls_tadir>-object.
       IF sy-subrc <> 0.
+        CLEAR ls_unsupported_count.
         ls_unsupported_count-obj_type = <ls_tadir>-object.
         ls_unsupported_count-count    = 1.
         ls_unsupported_count-obj_name = <ls_tadir>-obj_name.

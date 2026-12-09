@@ -157,9 +157,9 @@ CLASS zcl_abapgit_ajson_utilities IMPLEMENTATION.
       iv_json = iv_json_b
       io_json = io_json_b ).
 
-    mo_insert = zcl_abapgit_ajson=>create_empty( ).
-    mo_delete = zcl_abapgit_ajson=>create_empty( ).
-    mo_change = zcl_abapgit_ajson=>create_empty( ).
+    mo_insert = zcl_abapgit_ajson=>new( ).
+    mo_delete = zcl_abapgit_ajson=>new( ).
+    mo_change = zcl_abapgit_ajson=>new( ).
 
     diff_a_b( '/' ).
     diff_b_a( '/' ).

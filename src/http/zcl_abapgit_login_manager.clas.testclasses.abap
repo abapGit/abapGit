@@ -8,6 +8,8 @@ CLASS ltcl_login_manager DEFINITION FOR TESTING RISK LEVEL HARMLESS DURATION SHO
       setup,
       teardown,
       encoding FOR TESTING RAISING zcx_abapgit_exception,
+      trailing_blank_username FOR TESTING RAISING zcx_abapgit_exception,
+      leading_blank_username FOR TESTING RAISING zcx_abapgit_exception,
       save FOR TESTING RAISING zcx_abapgit_exception,
       same_server FOR TESTING RAISING zcx_abapgit_exception,
       overwrite FOR TESTING RAISING zcx_abapgit_exception.
@@ -46,6 +48,37 @@ CLASS ltcl_login_manager IMPLEMENTATION.
     lv_auth = zcl_abapgit_login_manager=>set_basic(
       iv_uri      = 'https://github.com/abapGit/abapGit.git'
       iv_username = c_username
+      iv_password = c_password ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lv_auth
+      exp = 'Basic QWxhZGRpbjpPcGVuU2VzYW1l' ).
+
+  ENDMETHOD.
+
+  METHOD trailing_blank_username.
+
+    DATA lv_auth TYPE string.
+
+    " e.g. a background job username saved with a trailing blank, see #8045
+    lv_auth = zcl_abapgit_login_manager=>set_basic(
+      iv_uri      = 'https://github.com/abapGit/abapGit.git'
+      iv_username = |{ c_username } |
+      iv_password = c_password ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lv_auth
+      exp = 'Basic QWxhZGRpbjpPcGVuU2VzYW1l' ).
+
+  ENDMETHOD.
+
+  METHOD leading_blank_username.
+
+    DATA lv_auth TYPE string.
+
+    lv_auth = zcl_abapgit_login_manager=>set_basic(
+      iv_uri      = 'https://github.com/abapGit/abapGit.git'
+      iv_username = | { c_username }|
       iv_password = c_password ).
 
     cl_abap_unit_assert=>assert_equals(
