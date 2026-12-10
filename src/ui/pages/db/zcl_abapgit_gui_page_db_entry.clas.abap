@@ -83,6 +83,12 @@ CLASS zcl_abapgit_gui_page_db_entry DEFINITION
         is_content TYPE zif_abapgit_persistence=>ty_content
       RAISING
         zcx_abapgit_exception .
+
+    CLASS-METHODS is_other_user_record
+      IMPORTING
+        is_key               TYPE zif_abapgit_persistence=>ty_content
+      RETURNING
+        VALUE(rv_other_user) TYPE abap_bool .
 ENDCLASS.
 
 
@@ -100,7 +106,7 @@ CLASS zcl_abapgit_gui_page_db_entry IMPLEMENTATION.
         iv_txt = 'Save'
         iv_typ = zif_abapgit_html=>c_action_type-onclick
         iv_opt = zif_abapgit_html=>c_html_opt-strong ).
-    ELSE.
+    ELSEIF is_other_user_record( ms_key ) = abap_false.
       ro_toolbar->add(
         iv_act = |{ c_action-switch_mode }|
         iv_txt = 'Edit' ).
@@ -116,6 +122,10 @@ CLASS zcl_abapgit_gui_page_db_entry IMPLEMENTATION.
   METHOD constructor.
 
     super->constructor( ).
+
+    IF iv_edit_mode = abap_true AND is_other_user_record( is_key ) = abap_true.
+      zcx_abapgit_exception=>raise( 'Editing settings of another user is not allowed' ).
+    ENDIF.
 
     mv_edit_mode = iv_edit_mode.
     ms_key       = is_key.
@@ -156,12 +166,24 @@ CLASS zcl_abapgit_gui_page_db_entry IMPLEMENTATION.
 
     ASSERT is_content-type IS NOT INITIAL.
 
+    IF is_other_user_record( is_content ) = abap_true.
+      zcx_abapgit_exception=>raise( 'Editing settings of another user is not allowed' ).
+    ENDIF.
+
     zcl_abapgit_persistence_db=>get_instance( )->update(
       iv_type  = is_content-type
       iv_value = is_content-value
       iv_data  = is_content-data_str ).
 
     COMMIT WORK.
+
+  ENDMETHOD.
+
+
+  METHOD is_other_user_record.
+
+    rv_other_user = boolc( is_key-type = zcl_abapgit_persistence_db=>c_type_user
+      AND is_key-value <> sy-uname ) ##USER_OK.
 
   ENDMETHOD.
 
@@ -249,6 +271,9 @@ CLASS zcl_abapgit_gui_page_db_entry IMPLEMENTATION.
 
     CASE ii_event->mv_action.
       WHEN c_action-switch_mode.
+        IF is_other_user_record( ms_key ) = abap_true.
+          zcx_abapgit_exception=>raise( 'Editing settings of another user is not allowed' ).
+        ENDIF.
         mv_edit_mode = boolc( mv_edit_mode = abap_false ).
         rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
       WHEN c_action-update.

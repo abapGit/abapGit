@@ -205,6 +205,10 @@ CLASS zcl_abapgit_gui_page_db IMPLEMENTATION.
 
     ASSERT is_key-type IS NOT INITIAL.
 
+    IF is_key-type = zcl_abapgit_persistence_db=>c_type_user AND is_key-value <> sy-uname ##USER_OK.
+      zcx_abapgit_exception=>raise( 'Deleting settings of another user is not allowed' ).
+    ENDIF.
+
     zcl_abapgit_persistence_db=>get_instance( )->delete(
       iv_type  = is_key-type
       iv_value = is_key-value ).
