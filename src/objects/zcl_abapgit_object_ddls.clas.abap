@@ -89,7 +89,7 @@ CLASS zcl_abapgit_object_ddls IMPLEMENTATION.
 
     ASSIGN COMPONENT 'ABAP_LANGUAGE_VERSION' OF STRUCTURE cg_data TO <lg_abap_language_version>.
     IF sy-subrc = 0.
-      <lg_abap_language_version> = get_abap_language_version( ).
+      <lg_abap_language_version> = get_abap_language_version( cg_data ).
     ENDIF.
 
   ENDMETHOD.
