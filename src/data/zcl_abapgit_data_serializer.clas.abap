@@ -38,7 +38,7 @@ CLASS zcl_abapgit_data_serializer IMPLEMENTATION.
 
   METHOD convert_itab_to_json.
 
-    DATA lo_ajson  TYPE REF TO zcl_abapgit_ajson.
+    DATA li_ajson  TYPE REF TO zif_abapgit_ajson.
     DATA lv_string TYPE string.
     DATA lx_ajson  TYPE REF TO zcx_abapgit_ajson_error.
 
@@ -47,19 +47,17 @@ CLASS zcl_abapgit_data_serializer IMPLEMENTATION.
     ASSIGN ir_data->* TO <lg_tab>.
 
     TRY.
-        lo_ajson = zcl_abapgit_ajson=>create_empty( ).
-        lo_ajson->keep_item_order( ).
-        lo_ajson->set(
+        li_ajson = zcl_abapgit_ajson=>new( ).
+        li_ajson->keep_item_order( ).
+        li_ajson->set(
           iv_path = '/'
           iv_val  = <lg_tab> ).
 
         IF iv_skip_initial = abap_true.
-          lo_ajson = zcl_abapgit_ajson=>create_from(
-            ii_source_json = lo_ajson
-            ii_filter      = zcl_abapgit_ajson_filter_lib=>create_empty_filter( ) ).
+          li_ajson = li_ajson->filter( zcl_abapgit_ajson_filter_lib=>create_empty_filter( ) ).
         ENDIF.
 
-        lv_string = lo_ajson->stringify( 2 ).
+        lv_string = li_ajson->stringify( 2 ).
       CATCH zcx_abapgit_ajson_error INTO lx_ajson.
         zcx_abapgit_exception=>raise( lx_ajson->get_text( ) ).
     ENDTRY.
