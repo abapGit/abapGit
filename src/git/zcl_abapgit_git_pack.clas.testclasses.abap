@@ -260,6 +260,15 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
         RAISING zcx_abapgit_exception,
       signed_commit FOR TESTING
         RAISING zcx_abapgit_exception,
+      signed_commit_ssh FOR TESTING
+        RAISING zcx_abapgit_exception,
+      signed_commit_pkcs7 FOR TESTING
+        RAISING zcx_abapgit_exception,
+      decode_malformed_gpgsig FOR TESTING
+        RAISING zcx_abapgit_exception,
+      format_gpgsig FOR TESTING
+        RAISING zcx_abapgit_exception,
+      format_gpgsig_invalid FOR TESTING,
       pack_short FOR TESTING
         RAISING zcx_abapgit_exception,
       pack_long FOR TESTING
@@ -788,6 +797,91 @@ CLASS ltcl_pack IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
         exp = ls_commit
         act = ls_result ).
+
+  ENDMETHOD.
+
+  METHOD format_gpgsig.
+
+    DATA lv_signature TYPE string.
+    DATA lv_exp TYPE string.
+
+    lv_signature = |-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\nAAAA\n-----END SSH SIGNATURE-----\n|.
+    lv_exp = |-----BEGIN SSH SIGNATURE-----\n U1NIU0lH\n AAAA\n -----END SSH SIGNATURE-----\n|.
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = lv_exp
+      act = zcl_abapgit_git_pack=>format_gpgsig( lv_signature ) ).
+
+  ENDMETHOD.
+
+  METHOD format_gpgsig_invalid.
+
+    TRY.
+        zcl_abapgit_git_pack=>format_gpgsig( 'not a signature' ).
+        cl_abap_unit_assert=>fail( ).
+      CATCH zcx_abapgit_exception ##NO_HANDLER.
+    ENDTRY.
+
+  ENDMETHOD.
+
+  METHOD signed_commit_ssh.
+
+    DATA: ls_commit TYPE zcl_abapgit_git_pack=>ty_commit,
+          ls_result TYPE zcl_abapgit_git_pack=>ty_commit,
+          lv_data   TYPE xstring.
+
+    ls_commit-tree      = c_sha.
+    ls_commit-parent    = c_sha.
+    ls_commit-author    = 'larshp <larshp@hotmail.com> 1387823471 +0100'.
+    ls_commit-committer = 'larshp <larshp@hotmail.com> 1387823471 +0100'.
+    ls_commit-body      = 'very informative'.
+    ls_commit-gpgsig    = zcl_abapgit_git_pack=>format_gpgsig(
+      |-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----| ).
+
+    lv_data = zcl_abapgit_git_pack=>encode_commit( ls_commit ).
+    ls_result = zcl_abapgit_git_pack=>decode_commit( lv_data ).
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = ls_commit
+      act = ls_result ).
+
+  ENDMETHOD.
+
+  METHOD signed_commit_pkcs7.
+
+    DATA: ls_commit TYPE zcl_abapgit_git_pack=>ty_commit,
+          ls_result TYPE zcl_abapgit_git_pack=>ty_commit,
+          lv_data   TYPE xstring.
+
+    ls_commit-tree      = c_sha.
+    ls_commit-parent    = c_sha.
+    ls_commit-author    = 'larshp <larshp@hotmail.com> 1387823471 +0100'.
+    ls_commit-committer = 'larshp <larshp@hotmail.com> 1387823471 +0100'.
+    ls_commit-body      = 'very informative'.
+    ls_commit-gpgsig    = zcl_abapgit_git_pack=>format_gpgsig(
+      |-----BEGIN PKCS7-----\nMIIB\n-----END PKCS7-----| ).
+
+    lv_data = zcl_abapgit_git_pack=>encode_commit( ls_commit ).
+    ls_result = zcl_abapgit_git_pack=>decode_commit( lv_data ).
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = ls_commit
+      act = ls_result ).
+
+  ENDMETHOD.
+
+  METHOD decode_malformed_gpgsig.
+
+    DATA lv_raw TYPE xstring.
+
+    lv_raw = zcl_abapgit_convert=>string_to_xstring_utf8(
+      |tree { c_sha }\nauthor a\ncommitter c\ngpgsig broken_header\n\nbody| ).
+
+    TRY.
+        zcl_abapgit_git_pack=>decode_commit( lv_raw ).
+        cl_abap_unit_assert=>fail( ).
+      CATCH zcx_abapgit_exception ##NO_HANDLER.
+    ENDTRY.
 
   ENDMETHOD.
 
