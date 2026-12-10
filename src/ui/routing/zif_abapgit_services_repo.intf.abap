@@ -13,6 +13,7 @@ INTERFACE zif_abapgit_services_repo
       ignore_subpackages TYPE abap_bool,
       main_lang_only     TYPE abap_bool,
       abap_lang_vers     TYPE string,
+      initial_commit     TYPE abap_bool,
     END OF ty_repo_params .
 
 ENDINTERFACE.

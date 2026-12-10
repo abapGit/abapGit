@@ -12,6 +12,13 @@ CLASS zcl_abapgit_services_repo DEFINITION
         VALUE(ri_repo_online) TYPE REF TO zif_abapgit_repo_online
       RAISING
         zcx_abapgit_exception .
+    CLASS-METHODS is_remote_empty
+      IMPORTING
+        !iv_url         TYPE string
+      RETURNING
+        VALUE(rv_empty) TYPE abap_bool
+      RAISING
+        zcx_abapgit_exception .
     CLASS-METHODS refresh
       IMPORTING
         !iv_key TYPE zif_abapgit_persistence=>ty_repo-key
@@ -78,6 +85,22 @@ CLASS zcl_abapgit_services_repo DEFINITION
         zcx_abapgit_exception .
   PROTECTED SECTION.
   PRIVATE SECTION.
+
+    CLASS-METHODS init_empty_remote
+      IMPORTING
+        !iv_url            TYPE string
+        !iv_initial_commit TYPE abap_bool
+      CHANGING
+        !cv_branch_name    TYPE string
+      RAISING
+        zcx_abapgit_exception .
+    CLASS-METHODS get_initial_committer
+      IMPORTING
+        !iv_url        TYPE string
+      RETURNING
+        VALUE(rs_user) TYPE zif_abapgit_git_definitions=>ty_git_user
+      RAISING
+        zcx_abapgit_exception .
 
     CLASS-METHODS check_package_exists
       IMPORTING
@@ -393,12 +416,26 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
 
     DATA li_repo TYPE REF TO zif_abapgit_repo.
     DATA lx_error TYPE REF TO zcx_abapgit_exception.
+    DATA lv_branch_name TYPE string.
 
     check_package( is_repo_params ).
 
+    " Check before an initial commit is pushed to the remote
+    IF zcl_abapgit_auth=>is_allowed( zif_abapgit_auth=>c_authorization-create_repo ) = abap_false.
+      zcx_abapgit_exception=>raise( 'Not authorized' ).
+    ENDIF.
+
+    lv_branch_name = is_repo_params-branch_name.
+    init_empty_remote(
+      EXPORTING
+        iv_url            = condense( is_repo_params-url )
+        iv_initial_commit = is_repo_params-initial_commit
+      CHANGING
+        cv_branch_name = lv_branch_name ).
+
     li_repo = zcl_abapgit_repo_srv=>get_instance( )->new_online(
       iv_url            = is_repo_params-url
-      iv_branch_name    = is_repo_params-branch_name
+      iv_branch_name    = lv_branch_name
       iv_name           = is_repo_params-name
       iv_package        = is_repo_params-package
       iv_display_name   = is_repo_params-display_name
@@ -493,6 +530,93 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
         <ls_data_loss>-decision = zif_abapgit_definitions=>c_no.
       ENDIF.
     ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_initial_committer.
+
+    DATA li_user TYPE REF TO zif_abapgit_persist_user.
+    DATA li_exit TYPE REF TO zif_abapgit_exit.
+
+    li_user = zcl_abapgit_persist_factory=>get_user( ).
+
+    rs_user-name = li_user->get_repo_git_user_name( iv_url ).
+    IF rs_user-name IS INITIAL.
+      rs_user-name = li_user->get_default_git_user_name( ).
+    ENDIF.
+    IF rs_user-name IS INITIAL.
+      rs_user-name = zcl_abapgit_env_factory=>get_user_record( )->get_name( sy-uname ).
+    ENDIF.
+
+    rs_user-email = li_user->get_repo_git_user_email( iv_url ).
+    IF rs_user-email IS INITIAL.
+      rs_user-email = li_user->get_default_git_user_email( ).
+    ENDIF.
+    IF rs_user-email IS INITIAL.
+      rs_user-email = zcl_abapgit_env_factory=>get_user_record( )->get_email( sy-uname ).
+    ENDIF.
+
+    li_exit = zcl_abapgit_exit=>get_instance( ).
+    li_exit->change_committer_info(
+      EXPORTING
+        iv_repo_url = iv_url
+      CHANGING
+        cv_name     = rs_user-name
+        cv_email    = rs_user-email ).
+
+    IF rs_user-name IS INITIAL OR rs_user-email IS INITIAL.
+      zcx_abapgit_exception=>raise( 'Set git user name and email in personal settings' ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD init_empty_remote.
+
+    DATA lv_repo_name TYPE string.
+    DATA ls_comment   TYPE zif_abapgit_git_definitions=>ty_comment.
+    DATA lt_files     TYPE zif_abapgit_git_definitions=>ty_files_tt.
+
+    FIELD-SYMBOLS <ls_file> LIKE LINE OF lt_files.
+
+    IF is_remote_empty( iv_url ) = abap_false.
+      RETURN.
+    ELSEIF iv_initial_commit = abap_false.
+      zcx_abapgit_exception=>raise( 'Repository is empty' ).
+    ENDIF.
+
+    IF cv_branch_name IS INITIAL.
+      cv_branch_name = zif_abapgit_git_definitions=>c_git_branch-main.
+    ELSE.
+      cv_branch_name = zcl_abapgit_git_branch_utils=>complete_heads_branch_name( cv_branch_name ).
+    ENDIF.
+
+    lv_repo_name = zcl_abapgit_url=>name( iv_url ).
+
+    APPEND INITIAL LINE TO lt_files ASSIGNING <ls_file>.
+    <ls_file>-path     = '/'.
+    <ls_file>-filename = 'README.md'.
+    <ls_file>-data     = zcl_abapgit_convert=>string_to_xstring_utf8( |# { lv_repo_name }\n| ).
+
+    ls_comment-committer = get_initial_committer( iv_url ).
+    ls_comment-comment   = 'Initial commit'.
+
+    zcl_abapgit_git_porcelain=>create_initial_commit(
+      iv_url         = iv_url
+      iv_branch_name = cv_branch_name
+      is_comment     = ls_comment
+      it_files       = lt_files ).
+
+  ENDMETHOD.
+
+
+  METHOD is_remote_empty.
+
+    DATA li_branch_list TYPE REF TO zif_abapgit_git_branch_list.
+
+    li_branch_list = zcl_abapgit_git_factory=>get_git_transport( )->branches( iv_url ).
+    rv_empty = boolc( li_branch_list->get_branches_only( ) IS INITIAL ).
 
   ENDMETHOD.
 
