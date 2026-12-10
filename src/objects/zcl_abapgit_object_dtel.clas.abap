@@ -453,7 +453,7 @@ CLASS zcl_abapgit_object_dtel IMPLEMENTATION.
       CLEAR ls_dd04v-authclass.
     ENDIF.
 
-    ls_extra-abap_language_version = get_abap_language_version( ).
+    ls_extra-abap_language_version = get_abap_language_version( ls_dd04v ).
 
     IF mv_aff_enabled = abap_true.
       lv_json = lcl_aff_metadata_handler=>serialize(

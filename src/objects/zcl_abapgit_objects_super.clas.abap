@@ -107,6 +107,8 @@ CLASS zcl_abapgit_objects_super DEFINITION
       RAISING
         zcx_abapgit_exception .
     METHODS get_abap_language_version
+      IMPORTING
+        !ig_header                      TYPE any OPTIONAL
       RETURNING
         VALUE(rv_abap_language_version) TYPE uccheck
       RAISING
@@ -331,6 +333,21 @@ CLASS zcl_abapgit_objects_super IMPLEMENTATION.
 
 
   METHOD get_abap_language_version.
+
+    FIELD-SYMBOLS <lv_abap_language_version> TYPE any.
+
+    IF ms_item-abap_language_version = zcl_abapgit_abap_language_vers=>c_no_abap_language_version.
+      RETURN.
+    ENDIF.
+
+    IF ig_header IS SUPPLIED.
+      ASSIGN COMPONENT 'ABAP_LANGUAGE_VERSION' OF STRUCTURE ig_header TO <lv_abap_language_version>.
+      IF sy-subrc = 0.
+        rv_abap_language_version = <lv_abap_language_version>.
+        clear_abap_language_version( CHANGING cv_abap_language_version = rv_abap_language_version ).
+        RETURN.
+      ENDIF.
+    ENDIF.
 
     " This is limited to DDIC objects
     TRY.
