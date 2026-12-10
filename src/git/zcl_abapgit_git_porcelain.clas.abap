@@ -563,14 +563,14 @@ CLASS zcl_abapgit_git_porcelain IMPLEMENTATION.
 
   METHOD receive_pack_push.
 
-    DATA: lv_time      TYPE zcl_abapgit_git_time=>ty_unixtime,
-          lv_commit    TYPE xstring,
-          lv_pack      TYPE xstring,
-          ls_object    LIKE LINE OF et_new_objects,
-          ls_commit    TYPE zcl_abapgit_git_pack=>ty_commit,
+    DATA: lv_time   TYPE zcl_abapgit_git_time=>ty_unixtime,
+          lv_commit TYPE xstring,
+          lv_pack   TYPE xstring,
+          ls_object LIKE LINE OF et_new_objects,
+          ls_commit TYPE zcl_abapgit_git_pack=>ty_commit,
           lv_signature TYPE string,
-          li_exit      TYPE REF TO zif_abapgit_exit,
-          lv_uindex    TYPE sy-index.
+          li_exit   TYPE REF TO zif_abapgit_exit,
+          lv_uindex TYPE sy-index.
 
     FIELD-SYMBOLS: <ls_tree> LIKE LINE OF it_trees,
                    <ls_blob> LIKE LINE OF it_blobs.
@@ -609,6 +609,10 @@ CLASS zcl_abapgit_git_porcelain IMPLEMENTATION.
         iv_commit    = lv_commit
       CHANGING
         cv_signature = lv_signature ).
+* no signature from the exit, sign on the PC of the user if configured in the personal settings
+    IF lv_signature IS INITIAL.
+      lv_signature = zcl_abapgit_commit_signer=>create_signature( lv_commit ).
+    ENDIF.
     IF lv_signature IS NOT INITIAL.
       ls_commit-gpgsig = zcl_abapgit_git_pack=>format_gpgsig( lv_signature ).
       lv_commit = zcl_abapgit_git_pack=>encode_commit( ls_commit ).

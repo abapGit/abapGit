@@ -21,6 +21,18 @@ INTERFACE zif_abapgit_frontend_services PUBLIC.
     RAISING
       zcx_abapgit_exception .
 
+  METHODS file_delete
+    IMPORTING
+      !iv_path TYPE string
+    RAISING
+      zcx_abapgit_exception .
+
+  METHODS get_temp_directory
+    RETURNING
+      VALUE(rv_directory) TYPE string
+    RAISING
+      zcx_abapgit_exception .
+
   METHODS show_file_save_dialog
     IMPORTING
       !iv_title            TYPE string

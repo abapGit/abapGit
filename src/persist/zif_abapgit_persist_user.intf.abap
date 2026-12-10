@@ -17,6 +17,8 @@ INTERFACE zif_abapgit_persist_user
       label_colors           TYPE string,
       default_git_uname      TYPE string,
       default_git_email      TYPE string,
+      sign_ssh_keygen        TYPE string,
+      sign_ssh_key           TYPE string,
     END OF ty_s_user_settings .
   TYPES:
     BEGIN OF ty_list_settings,

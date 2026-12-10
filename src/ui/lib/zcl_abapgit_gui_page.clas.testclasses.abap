@@ -56,6 +56,12 @@ CLASS ltd_frontend_services IMPLEMENTATION.
   METHOD zif_abapgit_frontend_services~file_upload.
   ENDMETHOD.
 
+  METHOD zif_abapgit_frontend_services~file_delete.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_frontend_services~get_temp_directory.
+  ENDMETHOD.
+
   METHOD zif_abapgit_frontend_services~get_file_separator.
   ENDMETHOD.
 
