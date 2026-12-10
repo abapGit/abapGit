@@ -40,6 +40,10 @@ CLASS zcl_abapgit_object_pdws DEFINITION
       RAISING
         zcx_abapgit_exception.
 
+    METHODS refresh_buffers.
+
+    METHODS clear_flex_pre_content_cache.
+
 ENDCLASS.
 
 
@@ -49,28 +53,25 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
 
   METHOD activate_workflow.
 
-    DATA: lv_task   TYPE swd_step_t,
-          ls_wfdkey TYPE swd_wfdkey,
-          lo_svc    TYPE REF TO object.
+    DATA: lv_task TYPE swd_step_t,
+          lo_svc  TYPE REF TO object.
 
     lv_task = get_wfd_id( ).
 
     CALL FUNCTION 'SWD_WFD_REPLICATE_FROM_9999'
       EXPORTING
         im_task                     = lv_task
-      IMPORTING
-        ex_wfdkey                   = ls_wfdkey
       EXCEPTIONS
         replication_error           = 1
         transport_version_not_found = 2
         invalid_object_type         = 3
         replication_not_necessary   = 4
         OTHERS                      = 5.
-    IF sy-subrc = 1 OR sy-subrc = 5.
+    IF sy-subrc = 1 OR sy-subrc = 3 OR sy-subrc = 5.
       zcx_abapgit_exception=>raise_t100( ).
     ENDIF.
 
-    CALL FUNCTION 'RH_WF_OM_INDICES_TIMESTAMP_CIN'.
+    refresh_buffers( ).
 
     TRY.
         CALL METHOD ('CL_SWF_CNT_STRUCTURE_SERVICE')=>('GET_INSTANCE')
@@ -96,6 +97,67 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
       iv_table     = iv_table
       iv_field     = 'UNAME'
       iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-user ).
+
+  ENDMETHOD.
+
+
+  METHOD clear_flex_pre_content_cache.
+
+*   CL_WFD_FLEX_PRE_CONTENT_HDL (Flexible Workflow) caches the pre-content written by
+*   SWD_STORE. SWD_DELETE then considers it persisted and skips SWD_DELETE_WF_PRECONT_TABLE,
+*   leaving orphaned SWDSPRECONT* rows for runtime versions. The class does not exist on
+*   older releases, and the name of the GET_INSTANCE returning parameter is read via RTTI.
+
+    CONSTANTS lc_class TYPE seoclsname VALUE 'CL_WFD_FLEX_PRE_CONTENT_HDL'.
+
+    DATA: lo_type     TYPE REF TO cl_abap_typedescr,
+          lo_class    TYPE REF TO cl_abap_classdescr,
+          lt_ptab     TYPE abap_parmbind_tab,
+          ls_ptab     TYPE abap_parmbind,
+          lo_instance TYPE REF TO object.
+
+    FIELD-SYMBOLS: <ls_method> LIKE LINE OF lo_class->methods,
+                   <ls_param>  TYPE abap_parmdescr.
+
+    cl_abap_typedescr=>describe_by_name(
+      EXPORTING
+        p_name         = lc_class
+      RECEIVING
+        p_descr_ref    = lo_type
+      EXCEPTIONS
+        type_not_found = 1
+        OTHERS         = 2 ).
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    lo_class ?= lo_type.
+
+    READ TABLE lo_class->methods ASSIGNING <ls_method> WITH KEY name = 'GET_INSTANCE'.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    READ TABLE <ls_method>-parameters ASSIGNING <ls_param>
+      WITH KEY parm_kind = cl_abap_objectdescr=>returning.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    ls_ptab-name = <ls_param>-name.
+    ls_ptab-kind = cl_abap_objectdescr=>receiving.
+    GET REFERENCE OF lo_instance INTO ls_ptab-value.
+    INSERT ls_ptab INTO TABLE lt_ptab.
+
+    TRY.
+        CALL METHOD (lc_class)=>('GET_INSTANCE')
+          PARAMETER-TABLE lt_ptab.
+        IF lo_instance IS BOUND.
+          CALL METHOD lo_instance->('CLEAR_INSTANCE').
+        ENDIF.
+      CATCH cx_sy_dyn_call_error ##NO_HANDLER.
+        " Older releases without Flexible Workflow
+    ENDTRY.
 
   ENDMETHOD.
 
@@ -297,6 +359,18 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD refresh_buffers.
+
+    CALL FUNCTION 'RH_REFRESH_HRS_BUFFER'
+      EXPORTING
+        act_otype = ms_objkey-otype
+        act_objid = ms_objkey-objid.
+
+    CALL FUNCTION 'RH_WF_OM_INDICES_TIMESTAMP_CIN'.
+
+  ENDMETHOD.
+
+
   METHOD zif_abapgit_object~changed_by.
 
     DATA: lv_wfd_id     TYPE swd_wfd_id,
@@ -319,14 +393,7 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
       ENDIF.
     ENDIF.
 
-    SELECT SINGLE uname
-      INTO rv_user
-      FROM hrs1201
-      WHERE otype = ms_objkey-otype
-        AND objid = ms_objkey-objid.
-    IF sy-subrc <> 0 OR rv_user IS INITIAL.
-      rv_user = c_user_unknown.
-    ENDIF.
+    rv_user = super->zif_abapgit_object~changed_by( ).
 
   ENDMETHOD.
 
@@ -337,17 +404,23 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
           lv_task     TYPE swd_step_t,
           lt_versions TYPE STANDARD TABLE OF swd_versio WITH DEFAULT KEY,
           lv_version  TYPE swd_versio,
-          ls_wfdkey   TYPE swd_wfdkey.
+          ls_wfdkey   TYPE swd_wfdkey,
+          lo_generic  TYPE REF TO lcl_generic_pdws,
+          li_cts_api  TYPE REF TO zif_abapgit_cts_api.
 
     lv_wfd_id = get_wfd_id( ).
     lv_task   = lv_wfd_id.
 
 *   Delete all workflow definition versions (0000..9999) and runtime versions
-    SELECT DISTINCT version
+    SELECT version
       FROM swdsheader
       INTO TABLE lt_versions
       WHERE wfd_id = lv_wfd_id
-      ORDER BY version.
+      ORDER BY PRIMARY KEY.
+    SORT lt_versions.
+    DELETE ADJACENT DUPLICATES FROM lt_versions.
+
+    clear_flex_pre_content_cache( ).
 
     LOOP AT lt_versions INTO lv_version.
       CLEAR ls_wfdkey.
@@ -361,6 +434,19 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
           act_wfdkey = ls_wfdkey.
     ENDLOOP.
 
+*   Delete client-dependent OM infotypes (HRP*)
+    CALL FUNCTION 'RH_HRS_DELETE_HRP_CLEAN_UP'
+      EXPORTING
+        act_otype    = ms_objkey-otype
+        act_objid    = ms_objkey-objid
+        commit_flg   = abap_false
+      EXCEPTIONS
+        no_authority = 1
+        OTHERS       = 2.
+    IF sy-subrc <> 0.
+      zcx_abapgit_exception=>raise_t100( ).
+    ENDIF.
+
 *   Delete version pointer table and all container index versions
     DELETE FROM hrs1205
       WHERE otype = ms_objkey-otype
@@ -370,14 +456,28 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
       WHERE otype = ms_objkey-otype
         AND objid = ms_objkey-objid.
 
-*   Delete all remaining OBJSL tables (HRS*, SWDSGLOBAL, SWF_FLEX_*, SWBRULECOU)
-    get_generic( )->delete(
+*   Delete all remaining OBJSL tables (HRS*, SWDSGLOBAL, SWF_FLEX_*, SWBRULECOU).
+*   Not via the generic DELETE, which records the object in mode 'I'.
+    lo_generic ?= get_generic( ).
+    lo_generic->delete_tables( ).
+
+    li_cts_api = zcl_abapgit_factory=>get_cts_api( ).
+
+    li_cts_api->insert_transport_object(
+      iv_object    = ms_item-obj_type
+      iv_obj_name  = ms_item-obj_name
       iv_package   = iv_package
-      iv_transport = iv_transport ).
+      iv_transport = iv_transport
+      iv_language  = mv_language
+      iv_mode      = zif_abapgit_cts_api=>c_transport_mode-delete ).
 
-    tadir_delete( ).
+*   In transportable packages, TRINT_TADIR_DELETE refuses objects locked in or recorded
+*   for a request. The TADIR entry is removed when the deletion is released.
+    IF li_cts_api->is_chrec_possible_for_package( iv_package ) = abap_false.
+      tadir_delete( ).
+    ENDIF.
 
-    CALL FUNCTION 'RH_WF_OM_INDICES_TIMESTAMP_CIN'.
+    refresh_buffers( ).
 
   ENDMETHOD.
 

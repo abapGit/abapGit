@@ -3,6 +3,11 @@ CLASS lcl_generic_pdws DEFINITION
   FINAL
   CREATE PUBLIC.
 
+  PUBLIC SECTION.
+    METHODS delete_tables
+      RAISING
+        zcx_abapgit_exception.
+
   PROTECTED SECTION.
     METHODS after_import REDEFINITION.
     METHODS get_where_clause REDEFINITION.
@@ -16,6 +21,24 @@ CLASS lcl_generic_pdws IMPLEMENTATION.
 *   (SAPMSSY0 0120) outside of CTS/tp. Activation is performed directly in
 *   ZCL_ABAPGIT_OBJECT_PDWS=>ACTIVATE_WORKFLOW instead.
     RETURN.
+  ENDMETHOD.
+
+  METHOD delete_tables.
+
+*   Like DELETE of the superclass, but without CORR_INSERT: that records the object
+*   in mode 'I', which locks it and makes TADIR deletion fail in transportable packages.
+
+    DATA lv_where TYPE string.
+
+    FIELD-SYMBOLS <ls_table> LIKE LINE OF mt_object_table.
+
+    LOOP AT mt_object_table ASSIGNING <ls_table>.
+      lv_where = get_where_clause( <ls_table>-tobj_name ).
+      ASSERT lv_where IS NOT INITIAL.
+
+      DELETE FROM (<ls_table>-tobj_name) WHERE (lv_where).
+    ENDLOOP.
+
   ENDMETHOD.
 
   METHOD get_where_clause.
