@@ -205,6 +205,22 @@ INTERFACE zif_abapgit_exit PUBLIC.
     CHANGING
       !ct_files   TYPE zif_abapgit_definitions=>ty_files_item_tt.
 
+  "! Sign a commit before it is pushed
+  "! @parameter iv_payload | Unsigned commit object (exactly the bytes git signs)
+  "! @parameter cv_signature | Detached ASCII-armored signature over iv_payload, e.g.
+  "! "-----BEGIN PGP SIGNATURE-----", "-----BEGIN SSH SIGNATURE-----" or
+  "! "-----BEGIN SIGNED MESSAGE-----" (X.509/CMS). Lines separated by LF, not indented.
+  "! Leave initial to push an unsigned commit, raise an exception to abort the push.
+  METHODS sign_commit
+    IMPORTING
+      !iv_repo_url    TYPE csequence
+      !iv_branch_name TYPE csequence
+      !iv_payload     TYPE xstring
+    CHANGING
+      !cv_signature   TYPE string
+    RAISING
+      zcx_abapgit_exception.
+
   METHODS validate_before_pull
     IMPORTING
       !ii_repo   TYPE REF TO zif_abapgit_repo

@@ -530,6 +530,24 @@ CLASS zcl_abapgit_exit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD zif_abapgit_exit~sign_commit.
+
+    IF gi_exit IS NOT INITIAL.
+      TRY.
+          gi_exit->sign_commit(
+            EXPORTING
+              iv_repo_url    = iv_repo_url
+              iv_branch_name = iv_branch_name
+              iv_payload     = iv_payload
+            CHANGING
+              cv_signature   = cv_signature ).
+        CATCH cx_sy_ref_is_initial cx_sy_dyn_call_illegal_method ##NO_HANDLER.
+      ENDTRY.
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD zif_abapgit_exit~validate_after_push.
 
     IF gi_exit IS NOT INITIAL.
