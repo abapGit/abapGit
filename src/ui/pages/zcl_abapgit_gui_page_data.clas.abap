@@ -483,6 +483,15 @@ CLASS zcl_abapgit_gui_page_data IMPLEMENTATION.
     lv_table = zcl_abapgit_utils=>check_table_name( iv_table_name ).
 
     TRY.
+        zcl_abapgit_utils=>check_table_display_auth( lv_table ).
+      CATCH zcx_abapgit_exception INTO lx_error.
+        co_validation_log->set(
+          iv_key = c_id-table
+          iv_val = lx_error->get_text( ) ).
+        RETURN.
+    ENDTRY.
+
+    TRY.
         IF it_where IS INITIAL.
           SELECT COUNT(*) FROM (lv_table) INTO lv_total.
         ELSE.
