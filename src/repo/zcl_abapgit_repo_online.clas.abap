@@ -91,23 +91,31 @@ CLASS zcl_abapgit_repo_online IMPLEMENTATION.
                        iv_text    = 'Fetch remote files' ).
 
     lv_commit = get_selected_commit( ).
-    IF lv_commit IS INITIAL.
-      lv_commit = zcl_abapgit_git_factory=>get_git_transport(
-        )->branches( get_url( )
-        )->find_by_name( get_selected_branch( ) )-sha1.
-    ENDIF.
+    IF lv_commit IS INITIAL AND mv_current_commit IS INITIAL.
+      " First fetch: pull_by_branch resolves the branch and reuses the HTTP client for upload-pack,
+      " avoiding a duplicate GET /info/refs round-trip
+      ls_pull = zcl_abapgit_git_porcelain=>pull_by_branch(
+        iv_url         = get_url( )
+        iv_branch_name = get_selected_branch( ) ).
+    ELSE.
+      IF lv_commit IS INITIAL.
+        lv_commit = zcl_abapgit_git_factory=>get_git_transport(
+          )->branches( get_url( )
+          )->find_by_name( get_selected_branch( ) )-sha1.
+      ENDIF.
 
-    IF lv_commit = mv_current_commit.
-      " same commit as already fetched, rebuild files from the objects in memory
-      set_files_remote( zcl_abapgit_git_objects=>build_files(
-        iv_commit  = mv_current_commit
-        it_objects = mt_objects ) ).
-      RETURN.
-    ENDIF.
+      IF lv_commit = mv_current_commit.
+        " same commit as already fetched, rebuild files from the objects in memory
+        set_files_remote( zcl_abapgit_git_objects=>build_files(
+          iv_commit  = mv_current_commit
+          it_objects = mt_objects ) ).
+        RETURN.
+      ENDIF.
 
-    ls_pull = zcl_abapgit_git_porcelain=>pull_by_commit(
-      iv_url         = get_url( )
-      iv_commit_hash = lv_commit ).
+      ls_pull = zcl_abapgit_git_porcelain=>pull_by_commit(
+        iv_url         = get_url( )
+        iv_commit_hash = lv_commit ).
+    ENDIF.
 
     set_files_remote( ls_pull-files ).
     set_objects( ls_pull-objects ).
