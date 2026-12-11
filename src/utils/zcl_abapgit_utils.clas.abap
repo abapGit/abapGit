@@ -20,6 +20,13 @@ CLASS zcl_abapgit_utils DEFINITION
         !iv_data TYPE string
       RAISING
         zcx_abapgit_exception.
+    CLASS-METHODS check_table_name
+      IMPORTING
+        iv_table        TYPE csequence
+      RETURNING
+        VALUE(rv_table) TYPE string
+      RAISING
+        zcx_abapgit_exception.
   PROTECTED SECTION.
   PRIVATE SECTION.
 ENDCLASS.
@@ -38,6 +45,19 @@ CLASS zcl_abapgit_utils IMPLEMENTATION.
        iv_data NS cl_abap_char_utilities=>cr_lf.
       zcx_abapgit_exception=>raise( 'Incorrect source format: Requires CRLF instead of LF' ).
     ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD check_table_name.
+
+    TRY.
+        rv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = iv_table
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { iv_table }| ).
+    ENDTRY.
 
   ENDMETHOD.
 

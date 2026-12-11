@@ -237,13 +237,7 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
 
     FIELD-SYMBOLS <lg_tab> TYPE ANY TABLE.
 
-    TRY.
-        lv_table = cl_abap_dyn_prg=>check_table_name_str(
-          val      = iv_name
-          packages = '' ).
-      CATCH cx_abap_not_a_table cx_abap_not_in_package.
-        zcx_abapgit_exception=>raise( |Invalid database table { iv_name }| ).
-    ENDTRY.
+    lv_table = zcl_abapgit_utils=>check_table_name( iv_name ).
     rr_data = zcl_abapgit_data_utils=>build_table_itab( lv_table ).
     ASSIGN rr_data->* TO <lg_tab>.
 
