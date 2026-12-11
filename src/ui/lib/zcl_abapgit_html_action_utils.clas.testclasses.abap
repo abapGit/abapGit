@@ -15,7 +15,7 @@ CLASS ltcl_test IMPLEMENTATION.
 
     cl_abap_unit_assert=>assert_equals(
       act = lv_encoded
-      exp = 'PATH=%2fhello.%2c()%5b%5d' ).
+      exp = 'PATH=%2fhello.%2c%28%29%5b%5d' ).
 
   ENDMETHOD.
 
