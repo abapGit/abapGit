@@ -93,6 +93,7 @@ CLASS zcl_abapgit_data_utils IMPLEMENTATION.
     DATA lo_table TYPE REF TO cl_abap_tabledescr.
     DATA lt_keys  TYPE abap_table_keydescr_tab.
     DATA lt_names TYPE ty_names.
+    DATA lv_name  TYPE tadir-obj_name.
 
     FIELD-SYMBOLS <lv_name>      LIKE LINE OF lt_names.
     FIELD-SYMBOLS <ls_key>       LIKE LINE OF lt_keys.
@@ -115,7 +116,8 @@ CLASS zcl_abapgit_data_utils IMPLEMENTATION.
 
         " Get primary key to ensure unique entries
         IF lo_data->is_ddic_type( ) = abap_true.
-          lt_names = list_key_fields( iv_name ).
+          lv_name = iv_name.
+          lt_names = list_key_fields( lv_name ).
 
           APPEND INITIAL LINE TO lt_keys ASSIGNING <ls_key>.
           <ls_key>-access_kind = cl_abap_tabledescr=>tablekind_hashed.
