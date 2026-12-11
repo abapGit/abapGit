@@ -1,8 +1,9 @@
 CLASS ltcl_determine_max_processes DEFINITION DEFERRED.
 CLASS ltcl_determine_server_group DEFINITION DEFERRED.
 CLASS ltcl_determine_batch_size DEFINITION DEFERRED.
+CLASS ltcl_filter_unsupported DEFINITION DEFERRED.
 CLASS zcl_abapgit_serialize DEFINITION LOCAL FRIENDS ltcl_determine_max_processes ltcl_determine_server_group
-                                                     ltcl_determine_batch_size.
+                                                     ltcl_determine_batch_size ltcl_filter_unsupported.
 
 CLASS ltd_settings DEFINITION FINAL FOR TESTING
   DURATION SHORT
@@ -282,6 +283,9 @@ CLASS ltd_exit IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD zif_abapgit_exit~validate_before_push.
+  ENDMETHOD.
+
+  METHOD zif_abapgit_exit~adjust_pull_decisions.
   ENDMETHOD.
 
   METHOD zif_abapgit_exit~validate_after_push.
@@ -1481,6 +1485,134 @@ CLASS ltcl_serialize_batch_tasks IMPLEMENTATION.
           act = lv_found
           exp = abap_true ).
     ENDTRY.
+
+  ENDMETHOD.
+
+ENDCLASS.
+
+
+CLASS ltcl_filter_unsupported DEFINITION FINAL FOR TESTING
+  DURATION SHORT
+  RISK LEVEL HARMLESS.
+
+  PRIVATE SECTION.
+    DATA mo_cut TYPE REF TO zcl_abapgit_serialize.
+    DATA mi_log TYPE REF TO zif_abapgit_log.
+
+    METHODS:
+      setup RAISING zcx_abapgit_exception,
+      supported_kept FOR TESTING,
+      single_unsupported_logged FOR TESTING,
+      multiple_unsupported_grouped FOR TESTING,
+      without_log FOR TESTING.
+
+ENDCLASS.
+
+
+CLASS ltcl_filter_unsupported IMPLEMENTATION.
+
+  METHOD setup.
+
+    CREATE OBJECT mo_cut.
+    CREATE OBJECT mi_log TYPE zcl_abapgit_log.
+    mo_cut->mi_log = mi_log.
+
+  ENDMETHOD.
+
+  METHOD supported_kept.
+
+    DATA: lt_tadir TYPE zif_abapgit_definitions=>ty_tadir_tt,
+          ls_tadir LIKE LINE OF lt_tadir.
+
+    ls_tadir-object   = 'DOMA'.
+    ls_tadir-obj_name = 'ZDOMA_TEST'.
+    APPEND ls_tadir TO lt_tadir.
+
+    mo_cut->filter_unsupported_objects( CHANGING ct_tadir = lt_tadir ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_tadir )
+      exp = 1 ).
+    cl_abap_unit_assert=>assert_equals(
+      act = mi_log->count( )
+      exp = 0 ).
+
+  ENDMETHOD.
+
+  METHOD single_unsupported_logged.
+
+    DATA: lt_tadir    TYPE zif_abapgit_definitions=>ty_tadir_tt,
+          ls_tadir    LIKE LINE OF lt_tadir,
+          lt_messages TYPE zif_abapgit_log=>ty_log_outs,
+          ls_message  LIKE LINE OF lt_messages.
+
+    ls_tadir-object   = 'DOMA'.
+    ls_tadir-obj_name = 'ZDOMA_TEST'.
+    APPEND ls_tadir TO lt_tadir.
+
+    ls_tadir-object   = 'ZXYZ'.
+    ls_tadir-obj_name = 'ZOBJ_ONE'.
+    APPEND ls_tadir TO lt_tadir.
+
+    mo_cut->filter_unsupported_objects( CHANGING ct_tadir = lt_tadir ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_tadir )
+      exp = 1 ).
+    lt_messages = mi_log->get_messages( ).
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_messages )
+      exp = 1 ).
+    READ TABLE lt_messages INTO ls_message INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_message-text
+      exp = 'Object type ZXYZ not supported, ZOBJ_ONE ignored' ).
+
+  ENDMETHOD.
+
+  METHOD multiple_unsupported_grouped.
+
+    DATA: lt_tadir    TYPE zif_abapgit_definitions=>ty_tadir_tt,
+          ls_tadir    LIKE LINE OF lt_tadir,
+          lt_messages TYPE zif_abapgit_log=>ty_log_outs,
+          ls_message  LIKE LINE OF lt_messages.
+
+    ls_tadir-object   = 'ZXYZ'.
+    ls_tadir-obj_name = 'ZOBJ_ONE'.
+    APPEND ls_tadir TO lt_tadir.
+
+    ls_tadir-object   = 'ZXYZ'.
+    ls_tadir-obj_name = 'ZOBJ_TWO'.
+    APPEND ls_tadir TO lt_tadir.
+
+    mo_cut->filter_unsupported_objects( CHANGING ct_tadir = lt_tadir ).
+
+    cl_abap_unit_assert=>assert_initial( lt_tadir ).
+    lt_messages = mi_log->get_messages( ).
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_messages )
+      exp = 1 ).
+    READ TABLE lt_messages INTO ls_message INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_message-text
+      exp = 'Object type ZXYZ not supported, 2 objects ignored' ).
+
+  ENDMETHOD.
+
+  METHOD without_log.
+
+    DATA: lt_tadir TYPE zif_abapgit_definitions=>ty_tadir_tt,
+          ls_tadir LIKE LINE OF lt_tadir.
+
+    CLEAR mo_cut->mi_log.
+
+    ls_tadir-object   = 'ZXYZ'.
+    ls_tadir-obj_name = 'ZOBJ_ONE'.
+    APPEND ls_tadir TO lt_tadir.
+
+    mo_cut->filter_unsupported_objects( CHANGING ct_tadir = lt_tadir ).
+
+    cl_abap_unit_assert=>assert_initial( lt_tadir ).
 
   ENDMETHOD.
 

@@ -5,7 +5,7 @@ const loadUi = require("./load-ui.cjs");
 const PAGE_URL = "file:///C:/Users/me/AppData/Local/SAP/abapGit/page.html";
 
 // The banner as render_js_error_banner renders it: an icon, then the text
-function page() {
+function page(elements = {}) {
   const icon = { nodeName: "I" };
   const banner = {
     style: {}, childNodes: [icon, { nodeName: "#text", textContent: " If this does not disappear soon, ..." }],
@@ -21,7 +21,7 @@ function page() {
     addEventListener(name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
     document: {
       addEventListener() {},
-      getElementById(id) { return id === "js-error-banner" ? banner : { appendChild() {} }; },
+      getElementById(id) { return id === "js-error-banner" ? banner : (elements[id] || { appendChild() {} }); },
       createElement() { return {}; },
       createTextNode(text) { return { nodeName: "#text", textContent: text }; }
     }
@@ -40,6 +40,14 @@ test("an error after initialization shows the banner again, with message and lin
   assert.equal(banner.style.display, "");
   assert.equal(banner.firstChild, icon);
   assert.equal(banner.textContent, " JavaScript error: TypeError: x is undefined (common.js:1234), please log an issue");
+});
+
+test("successful initialization hides the banner and writes nothing to the footer", () => {
+  const written = [];
+  const { context, banner } = page({ "debug-output": { appendChild(child) { written.push(child); } } });
+  context.confirmInitialized();
+  assert.equal(banner.style.display, "none");
+  assert.deepEqual(written, []);
 });
 
 test("an error during initialization shows the banner at once, without the css delay", () => {

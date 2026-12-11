@@ -596,7 +596,8 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
   METHOD zif_abapgit_repo~deserialize_checks.
 
     DATA: lt_requirements TYPE zif_abapgit_dot_abapgit=>ty_requirement_tt,
-          lt_dependencies TYPE zif_abapgit_apack_definitions=>ty_dependencies.
+          lt_dependencies TYPE zif_abapgit_apack_definitions=>ty_dependencies,
+          li_exit         TYPE REF TO zif_abapgit_exit.
 
     zcl_abapgit_exit=>get_instance( )->validate_before_pull( me ).
 
@@ -622,6 +623,13 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
         ii_config    = get_remote_data_config( )
         it_overwrite = rs_checks-overwrite ).
     ENDIF.
+
+    li_exit = zcl_abapgit_exit=>get_instance( ).
+    li_exit->adjust_pull_decisions(
+      EXPORTING
+        ii_repo   = me
+      CHANGING
+        cs_checks = rs_checks ).
 
   ENDMETHOD.
 
@@ -892,6 +900,8 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
 
   METHOD zif_abapgit_repo~switch_repo_type.
 
+    DATA lv_url TYPE string.
+
     IF iv_offline = ms_data-offline.
       zcx_abapgit_exception=>raise( |Cannot switch_repo_type, offline already = "{ ms_data-offline }"| ).
     ENDIF.
@@ -903,7 +913,15 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
            iv_head_branch     = ''
            iv_offline         = abap_true ).
     ELSE. " OFFline -> On-line
-      set( iv_offline = abap_false ).
+      " Same URL checks as for new online repos, incl. URL already used by another repo
+      lv_url = condense( iv_url ).
+      IF lv_url IS INITIAL.
+        zcx_abapgit_exception=>raise( 'URL required to switch repository to online' ).
+      ENDIF.
+      zcl_abapgit_repo_srv=>get_instance( )->validate_url( lv_url ).
+
+      set( iv_url     = lv_url
+           iv_offline = abap_false ).
     ENDIF.
 
   ENDMETHOD.

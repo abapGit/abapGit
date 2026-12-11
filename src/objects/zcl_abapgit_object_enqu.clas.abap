@@ -219,7 +219,7 @@ CLASS zcl_abapgit_object_enqu IMPLEMENTATION.
     io_xml->add( ig_data = lt_dd27p
                  iv_name = 'DD27P_TABLE' ).
 
-    ls_extra-abap_language_version = get_abap_language_version( ).
+    ls_extra-abap_language_version = get_abap_language_version( ls_dd25v ).
 
     io_xml->add( iv_name = 'DD25L_EXTRA'
                  ig_data = ls_extra ).

@@ -57,12 +57,15 @@ CLASS lcl_task_definition DEFINITION
 
     DATA mo_taskdef TYPE REF TO cl_workflow_task_ts.
     DATA ms_task TYPE lif_task_definition=>ty_task_data.
-
-    DATA: mv_objid                      TYPE hrobjid.
+    DATA mv_objid TYPE hrobjid.
 
     METHODS supply_instance RAISING zcx_abapgit_exception.
     METHODS check_subrc_for IMPORTING iv_call TYPE clike OPTIONAL
                             RAISING   zcx_abapgit_exception.
+    METHODS get_task_text RETURNING VALUE(rv_text) TYPE stext.
+    METHODS remove_user_elements
+      IMPORTING
+        ii_container TYPE REF TO if_swf_cnt_element_access_1.
 
 ENDCLASS.
 
@@ -87,8 +90,41 @@ CLASS lcl_task_definition IMPLEMENTATION.
     ENDIF.
   ENDMETHOD.
 
+  METHOD get_task_text.
+    IF ms_task-text IS NOT INITIAL.
+      rv_text = ms_task-text.
+    ELSE.
+      rv_text = ms_task-wi_text.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD remove_user_elements.
+
+    DATA: lt_user_elements TYPE swfdnamtab,
+          lv_element       TYPE swfdname.
+
+    IF ii_container IS NOT BOUND.
+      RETURN.
+    ENDIF.
+
+    lt_user_elements = ii_container->all_elements_list( ).
+
+    LOOP AT lt_user_elements INTO lv_element.
+      IF lv_element(1) = '_'.
+        CONTINUE.
+      ENDIF.
+      TRY.
+          ii_container->element_remove( name = lv_element ).
+        CATCH cx_swf_cnt_container ##NO_HANDLER.
+          " Ignore read-only/system elements
+      ENDTRY.
+    ENDLOOP.
+
+  ENDMETHOD.
 
   METHOD supply_instance.
+
+    DATA lv_wi_text_short TYPE stext.
 
     cl_workflow_factory=>create_ts(
       EXPORTING
@@ -105,6 +141,10 @@ CLASS lcl_task_definition IMPLEMENTATION.
 
     ms_task-wi_text                    = mo_taskdef->wi_text.
     ms_task-short_text                 = mo_taskdef->short_text.
+    lv_wi_text_short                   = mo_taskdef->wi_text.
+    IF mo_taskdef->text <> lv_wi_text_short.
+      ms_task-text = mo_taskdef->text.
+    ENDIF.
     ms_task-plvar                      = mo_taskdef->plvar.
     ms_task-method                     = mo_taskdef->method.
     ms_task-method_binding             = mo_taskdef->method_binding.
@@ -203,27 +243,38 @@ CLASS lcl_task_definition IMPLEMENTATION.
     DATA lt_exception_list TYPE swf_cx_tab.
     DATA lx_exception TYPE REF TO cx_swf_ifs_exception.
 
-    IF iv_xml_string IS INITIAL OR mo_taskdef->container IS NOT BOUND.
+    IF mo_taskdef->container IS NOT BOUND.
       RETURN.
     ENDIF.
 
-    mo_taskdef->container->import_from_xml(
-            EXPORTING xml_stream     = iv_xml_string
-            IMPORTING exception_list = lt_exception_list ).
+*   Remove stale user elements when updating an existing task
+    remove_user_elements( mo_taskdef->container ).
 
-    IF lt_exception_list IS NOT INITIAL.
-      READ TABLE lt_exception_list INDEX 1 INTO lx_exception.
-      zcx_abapgit_exception=>raise_with_text( lx_exception ).
+    IF iv_xml_string IS NOT INITIAL.
+      mo_taskdef->container->import_from_xml(
+        EXPORTING
+          xml_stream     = iv_xml_string
+        IMPORTING
+          exception_list = lt_exception_list ).
+
+      IF lt_exception_list IS NOT INITIAL.
+        READ TABLE lt_exception_list INDEX 1 INTO lx_exception.
+        zcx_abapgit_exception=>raise_with_text( lx_exception ).
+      ENDIF.
     ENDIF.
 
   ENDMETHOD.
 
   METHOD lif_task_definition~create_task.
 
+    DATA lv_text TYPE stext.
+
+    lv_text = get_task_text( ).
+
     cl_workflow_factory=>create_new_ts(
       EXPORTING
         short_text          = |{ ms_task-short_text }|
-        text                = |{ ms_task-wi_text }|
+        text                = lv_text
       RECEIVING
         task_object         = mo_taskdef
       EXCEPTIONS
@@ -233,10 +284,47 @@ CLASS lcl_task_definition IMPLEMENTATION.
     check_subrc_for( `CREATE_NEW_TS` ).
 
     lcl_attribute_setter=>set_objid( iv_objid = mv_objid
-                                           io_task  = mo_taskdef ).
+                                     io_task  = mo_taskdef ).
 
     lcl_attribute_setter=>set_container_id( iv_id    = |TS{ mv_objid }|
                                             io_task  = mo_taskdef ).
+
+  ENDMETHOD.
+
+  METHOD lif_task_definition~load_for_update.
+
+    cl_workflow_factory=>create_ts(
+      EXPORTING
+        objid                        = mv_objid
+        no_changes_allowed           = abap_false
+      RECEIVING
+        ts_inst                      = mo_taskdef
+      EXCEPTIONS
+        standard_task_does_not_exist = 1
+        object_could_not_be_locked   = 2
+        objid_not_given              = 3
+        OTHERS                       = 4 ) ##SUBRC_OK.
+
+    check_subrc_for( `CREATE_TS` ).
+
+  ENDMETHOD.
+
+  METHOD lif_task_definition~change_texts.
+
+    DATA lv_text TYPE stext.
+
+    lv_text = get_task_text( ).
+
+    mo_taskdef->change_texts(
+      EXPORTING
+        new_short_text      = ms_task-short_text
+        new_text            = lv_text
+      EXCEPTIONS
+        no_changes_allowed  = 1
+        text_exists_already = 2
+        OTHERS              = 3 ) ##SUBRC_OK.
+
+    check_subrc_for( `CHANGE_TEXTS` ).
 
   ENDMETHOD.
 
@@ -285,6 +373,44 @@ CLASS lcl_task_definition IMPLEMENTATION.
 
     check_subrc_for( `SAVE_STANDARD_TASK` ).
 
+    CALL FUNCTION 'DEQUEUE_HRSOBJECT'
+      EXPORTING
+        otype   = 'TS'
+        objid   = mv_objid
+        x_otype = ' '
+        x_objid = ' '
+        _scope  = '3'.
+
+  ENDMETHOD.
+
+
+  METHOD lif_task_definition~save_method_binding.
+
+    DATA lt_bindings TYPE hrsmtbind.
+    FIELD-SYMBOLS <ls_binding> TYPE hrs1214.
+
+*   CL_WORKFLOW_TASK_TS=>SAVE_STANDARD_TASK has a standard SAP bug where it loops
+*   over me->method_binding into <ls_method_bind> but executes INSERT hrs1214 FROM wa_events_bind.
+*   Persist HRS1214 directly to avoid corrupting method bindings.
+    DELETE FROM hrs1214
+      WHERE otype = 'TS'
+        AND objid = mv_objid.
+
+    lt_bindings = ms_task-method_binding.
+    LOOP AT lt_bindings ASSIGNING <ls_binding>.
+      <ls_binding>-otype = 'TS'.
+      <ls_binding>-objid = mv_objid.
+      <ls_binding>-aedtm = sy-datum.
+      <ls_binding>-uname = sy-uname.
+    ENDLOOP.
+
+    IF lt_bindings IS NOT INITIAL.
+      INSERT hrs1214 FROM TABLE lt_bindings.
+      IF sy-subrc <> 0.
+        zcx_abapgit_exception=>raise( 'Error inserting HRS1214 method bindings' ).
+      ENDIF.
+    ENDIF.
+
   ENDMETHOD.
 
 
@@ -304,11 +430,20 @@ CLASS lcl_task_definition IMPLEMENTATION.
 
   METHOD lif_task_definition~change_method.
 
-    FIELD-SYMBOLS <ls_method_binding> TYPE hrs1214.
+    DATA ls_method TYPE hrs1201.
+
+    ls_method = ms_task-method.
+
+*   CL_WORKFLOW_TASK_TS=>CHANGE_METHOD has a standard SAP bug where it validates
+*   WEB_ABLE against me->method-swotp (initial on new tasks) instead of new_method-swotp.
+*   Call once without WEB_ABLE to populate me->method, then apply WEB_ABLE if set.
+    IF ls_method-web_able IS NOT INITIAL.
+      CLEAR ls_method-web_able.
+    ENDIF.
 
     mo_taskdef->change_method(
       EXPORTING
-        new_method                   = ms_task-method    " New Method or Settings
+        new_method                   = ls_method
       EXCEPTIONS
         no_changes_allowed           = 1
         problem_method_web_enabling  = 2
@@ -317,23 +452,18 @@ CLASS lcl_task_definition IMPLEMENTATION.
 
     check_subrc_for( `CHANGE_METHOD` ).
 
-    LOOP AT ms_task-method_binding ASSIGNING <ls_method_binding>.
-
-      mo_taskdef->change_method_binding(
+    IF ms_task-method-web_able IS NOT INITIAL.
+      mo_taskdef->change_method(
         EXPORTING
-          binding                       = <ls_method_binding>
-          delete                        = abap_false
-          insert                        = abap_true
+          new_method                   = ms_task-method
         EXCEPTIONS
-          no_changes_allowed            = 1
-          desired_action_not_clear      = 2
-          ts_cnt_element_does_not_exist = 3
-          binding_could_not_be_deleted  = 4
-          OTHERS                        = 5 ).            "#EC SUBRC_OK
+          no_changes_allowed           = 1
+          problem_method_web_enabling  = 2
+          problem_method_phon_enabling = 3
+          OTHERS                       = 4 ).             "#EC SUBRC_OK
 
-      check_subrc_for( `CHANGE_METHOD_BINDING` ).
-
-    ENDLOOP.
+      check_subrc_for( `CHANGE_METHOD` ).
+    ENDIF.
 
   ENDMETHOD.
 
