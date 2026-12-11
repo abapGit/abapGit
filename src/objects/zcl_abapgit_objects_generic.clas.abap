@@ -262,6 +262,7 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
     lv_primary = get_primary_table( ).
 
     LOOP AT mt_object_table ASSIGNING <ls_table>.
+      " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
       TRY.
           lv_table = cl_abap_dyn_prg=>check_table_name_str(
             val      = <ls_table>-tobj_name
@@ -315,6 +316,7 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     LOOP AT mt_object_table ASSIGNING <ls_table>.
 
+      " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
       TRY.
           lv_table = cl_abap_dyn_prg=>check_table_name_str(
             val      = <ls_table>-tobj_name
@@ -352,17 +354,27 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     DATA: lv_where_clause TYPE string,
           lv_primary      TYPE objsl-tobj_name,
+          lv_table        TYPE string,
           lr_table_line   TYPE REF TO data.
 
     FIELD-SYMBOLS: <lg_table_line> TYPE any.
 
-    lv_primary = zcl_abapgit_utils=>check_table_name( get_primary_table( ) ).
+    lv_primary = get_primary_table( ).
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+    TRY.
+        lv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = lv_primary
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { lv_primary }| ).
+    ENDTRY.
+
     lv_where_clause = get_where_clause( lv_primary ).
 
     CREATE DATA lr_table_line TYPE (lv_primary).
     ASSIGN lr_table_line->* TO <lg_table_line>.
 
-    SELECT SINGLE * FROM (lv_primary) INTO <lg_table_line> WHERE (lv_where_clause).
+    SELECT SINGLE * FROM (lv_table) INTO <lg_table_line> WHERE (lv_where_clause).
     rv_bool = boolc( sy-dbcnt > 0 ).
 
   ENDMETHOD.
@@ -570,7 +582,14 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     LOOP AT mt_object_table ASSIGNING <ls_object_table>.
 
-      lv_table = zcl_abapgit_utils=>check_table_name( <ls_object_table>-tobj_name ).
+      " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+      TRY.
+          lv_table = cl_abap_dyn_prg=>check_table_name_str(
+            val      = <ls_object_table>-tobj_name
+            packages = '' ).
+        CATCH cx_abap_not_a_table cx_abap_not_in_package.
+          zcx_abapgit_exception=>raise( |Invalid database table { <ls_object_table>-tobj_name }| ).
+      ENDTRY.
 
       CREATE DATA lr_ref TYPE STANDARD TABLE OF (<ls_object_table>-tobj_name).
       ASSIGN lr_ref->* TO <lt_data>.
@@ -598,11 +617,20 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     DATA: lv_where   TYPE string,
           lv_primary TYPE objsl-tobj_name,
+          lv_table   TYPE string,
           lr_ref     TYPE REF TO data.
 
     FIELD-SYMBOLS: <lt_data> TYPE STANDARD TABLE.
 
-    lv_primary = zcl_abapgit_utils=>check_table_name( get_primary_table( ) ).
+    lv_primary = get_primary_table( ).
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+    TRY.
+        lv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = lv_primary
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { lv_primary }| ).
+    ENDTRY.
 
     CREATE DATA lr_ref TYPE STANDARD TABLE OF (lv_primary).
     ASSIGN lr_ref->* TO <lt_data>.
@@ -622,7 +650,7 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
     lv_where = get_where_clause( lv_primary ).
 
 *  validate that max one local instance was affected by the import
-    SELECT COUNT(*) FROM (lv_primary) WHERE (lv_where).
+    SELECT COUNT(*) FROM (lv_table) WHERE (lv_where).
     IF sy-dbcnt > 1.
       zcx_abapgit_exception=>raise( |More than one instance exists locally in primary table { lv_primary }| ).
     ENDIF.
