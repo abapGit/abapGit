@@ -596,7 +596,8 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
   METHOD zif_abapgit_repo~deserialize_checks.
 
     DATA: lt_requirements TYPE zif_abapgit_dot_abapgit=>ty_requirement_tt,
-          lt_dependencies TYPE zif_abapgit_apack_definitions=>ty_dependencies.
+          lt_dependencies TYPE zif_abapgit_apack_definitions=>ty_dependencies,
+          li_exit         TYPE REF TO zif_abapgit_exit.
 
     zcl_abapgit_exit=>get_instance( )->validate_before_pull( me ).
 
@@ -622,6 +623,13 @@ CLASS zcl_abapgit_repo IMPLEMENTATION.
         ii_config    = get_remote_data_config( )
         it_overwrite = rs_checks-overwrite ).
     ENDIF.
+
+    li_exit = zcl_abapgit_exit=>get_instance( ).
+    li_exit->adjust_pull_decisions(
+      EXPORTING
+        ii_repo   = me
+      CHANGING
+        cs_checks = rs_checks ).
 
   ENDMETHOD.
 
