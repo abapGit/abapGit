@@ -25,7 +25,7 @@
     ]
   },
   "devDependencies": {
-    "@abaplint/cli": "^2.120.141",
+    "@abaplint/cli": "^2.120.142",
     "@abaplint/database-sqlite": "^2.14.35",
     "@abaplint/runtime": "^2.15.1",
     "@abaplint/transpiler-cli": "^2.15.1",
