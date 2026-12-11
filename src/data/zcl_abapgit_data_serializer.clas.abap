@@ -72,18 +72,21 @@ CLASS zcl_abapgit_data_serializer IMPLEMENTATION.
     DATA lv_records TYPE i.
     DATA lv_where LIKE LINE OF it_where.
     DATA lx_sql TYPE REF TO cx_sy_sql_error.
+    DATA lv_table TYPE string.
 
     FIELD-SYMBOLS <lg_tab> TYPE ANY TABLE.
 
-    rr_data = zcl_abapgit_data_utils=>build_table_itab( iv_name ).
+    lv_table = zcl_abapgit_utils=>check_table_name( iv_name ).
+    zcl_abapgit_utils=>check_table_display_auth( lv_table ).
+    rr_data = zcl_abapgit_data_utils=>build_table_itab( lv_table ).
     ASSIGN rr_data->* TO <lg_tab>.
 
     TRY.
         LOOP AT it_where INTO lv_where.
-          SELECT * FROM (iv_name) APPENDING TABLE <lg_tab> WHERE (lv_where) ORDER BY PRIMARY KEY.
+          SELECT * FROM (lv_table) APPENDING TABLE <lg_tab> WHERE (lv_where) ORDER BY PRIMARY KEY.
         ENDLOOP.
         IF lines( it_where ) = 0.
-          SELECT * FROM (iv_name) INTO TABLE <lg_tab> ORDER BY PRIMARY KEY.
+          SELECT * FROM (lv_table) INTO TABLE <lg_tab> ORDER BY PRIMARY KEY.
         ENDIF.
       CATCH cx_sy_sql_error INTO lx_sql.
         zcx_abapgit_exception=>raise(

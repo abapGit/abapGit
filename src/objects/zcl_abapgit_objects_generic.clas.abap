@@ -253,7 +253,8 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
   METHOD delete.
 
     DATA: lv_where   TYPE string,
-          lv_primary TYPE objsl-tobj_name.
+          lv_primary TYPE objsl-tobj_name,
+          lv_table   TYPE string.
 
     FIELD-SYMBOLS <ls_table> LIKE LINE OF mt_object_table.
 
@@ -261,10 +262,17 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
     lv_primary = get_primary_table( ).
 
     LOOP AT mt_object_table ASSIGNING <ls_table>.
+      TRY.
+          lv_table = cl_abap_dyn_prg=>check_table_name_str(
+            val      = <ls_table>-tobj_name
+            packages = '' ).
+        CATCH cx_abap_not_a_table cx_abap_not_in_package.
+          zcx_abapgit_exception=>raise( |Invalid database table { <ls_table>-tobj_name }| ).
+      ENDTRY.
       lv_where = get_where_clause( <ls_table>-tobj_name ).
       ASSERT NOT lv_where IS INITIAL.
 
-      DELETE FROM (<ls_table>-tobj_name) WHERE (lv_where).
+      DELETE FROM (lv_table) WHERE (lv_where).
 
       IF <ls_table>-tobj_name = lv_primary.
         ASSERT sy-dbcnt <= 1. "Just to be on the very safe side
@@ -298,13 +306,22 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
   METHOD deserialize_data.
 
-    DATA: lr_ref TYPE REF TO data.
+    DATA: lr_ref TYPE REF TO data,
+          lv_table TYPE string.
 
     FIELD-SYMBOLS: <lt_data>  TYPE STANDARD TABLE,
                    <ls_table> LIKE LINE OF mt_object_table.
 
 
     LOOP AT mt_object_table ASSIGNING <ls_table>.
+
+      TRY.
+          lv_table = cl_abap_dyn_prg=>check_table_name_str(
+            val      = <ls_table>-tobj_name
+            packages = '' ).
+        CATCH cx_abap_not_a_table cx_abap_not_in_package.
+          zcx_abapgit_exception=>raise( |Invalid database table { <ls_table>-tobj_name }| ).
+      ENDTRY.
 
       CREATE DATA lr_ref TYPE STANDARD TABLE OF (<ls_table>-tobj_name).
       ASSIGN lr_ref->* TO <lt_data>.
@@ -321,7 +338,7 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
         CHANGING
           ct_data    = <lt_data> ).
 
-      INSERT (<ls_table>-tobj_name) FROM TABLE <lt_data>.
+      INSERT (lv_table) FROM TABLE <lt_data>.
       IF sy-subrc <> 0.
         zcx_abapgit_exception=>raise( |Error inserting data, { <ls_table>-tobj_name }| ).
       ENDIF.
@@ -339,9 +356,7 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     FIELD-SYMBOLS: <lg_table_line> TYPE any.
 
-
-    lv_primary = get_primary_table( ).
-
+    lv_primary = zcl_abapgit_utils=>check_table_name( get_primary_table( ) ).
     lv_where_clause = get_where_clause( lv_primary ).
 
     CREATE DATA lr_table_line TYPE (lv_primary).
@@ -546,7 +561,8 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
   METHOD serialize_data.
 
     DATA: lr_ref   TYPE REF TO data,
-          lv_where TYPE string.
+          lv_where TYPE string,
+          lv_table TYPE string.
 
     FIELD-SYMBOLS: <lt_data>         TYPE STANDARD TABLE,
                    <ls_object_table> LIKE LINE OF mt_object_table.
@@ -554,12 +570,14 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     LOOP AT mt_object_table ASSIGNING <ls_object_table>.
 
+      lv_table = zcl_abapgit_utils=>check_table_name( <ls_object_table>-tobj_name ).
+
       CREATE DATA lr_ref TYPE STANDARD TABLE OF (<ls_object_table>-tobj_name).
       ASSIGN lr_ref->* TO <lt_data>.
 
       lv_where = get_where_clause( <ls_object_table>-tobj_name ).
 
-      SELECT * FROM (<ls_object_table>-tobj_name)
+      SELECT * FROM (lv_table)
         INTO TABLE <lt_data>
         WHERE (lv_where)
         ORDER BY PRIMARY KEY.
@@ -584,8 +602,7 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     FIELD-SYMBOLS: <lt_data> TYPE STANDARD TABLE.
 
-
-    lv_primary = get_primary_table( ).
+    lv_primary = zcl_abapgit_utils=>check_table_name( get_primary_table( ) ).
 
     CREATE DATA lr_ref TYPE STANDARD TABLE OF (lv_primary).
     ASSIGN lr_ref->* TO <lt_data>.

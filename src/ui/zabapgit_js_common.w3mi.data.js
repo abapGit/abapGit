@@ -54,7 +54,7 @@
 /* exported setKeyBindings
    -- zcl_abapgit_gui_hotkey_ctl->render_scripts */
 
-/* exported describeBrowserStorage
+/* exported debugOutput, describeBrowserStorage
    -- zcl_abapgit_gui_page_debuginfo->render_scripts */
 
 /* exported perfOut, perfLog, perfClear
@@ -523,7 +523,7 @@ function confirmInitialized() {
   if (errorBanner) {
     errorBanner.style.display = "none";
   }
-  debugOutput("js: OK"); // Final final confirmation :)
+  // No "js: OK" note on success: the js-error-banner already speaks up if setup fails
   // Last: an optional feature must not keep the page from confirming its setup
   initializeWebGuiBusyLock();
 }
