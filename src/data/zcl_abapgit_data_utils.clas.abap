@@ -6,7 +6,7 @@ CLASS zcl_abapgit_data_utils DEFINITION
     TYPES ty_names TYPE STANDARD TABLE OF abap_compname WITH DEFAULT KEY .
     CLASS-METHODS build_table_itab
       IMPORTING
-        !iv_name       TYPE tadir-obj_name
+        !iv_name       TYPE csequence
       RETURNING
         VALUE(rr_data) TYPE REF TO data
       RAISING
