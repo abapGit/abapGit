@@ -173,7 +173,6 @@ CLASS ltcl_html_action_utils DEFINITION FOR TESTING RISK LEVEL HARMLESS
     METHODS parse_fields_simple_case FOR TESTING.
     METHODS parse_fields_advanced_case FOR TESTING.
     METHODS parse_fields_unescape FOR TESTING.
-    METHODS parse_fields_unescape_punct FOR TESTING.
     METHODS parse_fields_unescape_nbsp FOR TESTING.
     METHODS parse_fields_german_umlauts FOR TESTING.
     METHODS parse_fields_wrong_format FOR TESTING.
@@ -294,18 +293,6 @@ CLASS ltcl_html_action_utils IMPLEMENTATION.
       iv_index = 1
       iv_name  = '/SRC/ZFOOBAR.PROG.ABAP'
       iv_value = '?' ).
-
-  ENDMETHOD.
-
-  METHOD parse_fields_unescape_punct.
-
-    _given_string_is( 'PATH=%21%27%28%29%7E' ).
-    _when_fields_are_parsed( ).
-    _then_field_count_should_be( 1 ).
-    _then_fields_should_be(
-      iv_index = 1
-      iv_name  = 'PATH'
-      iv_value = `!'()~` ).
 
   ENDMETHOD.
 

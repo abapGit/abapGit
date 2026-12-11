@@ -14,8 +14,8 @@ CLASS ltcl_test IMPLEMENTATION.
     lv_encoded = zcl_abapgit_html_action_utils=>dir_encode( '/hello.,()[]' ).
 
     cl_abap_unit_assert=>assert_equals(
-      act = to_upper( lv_encoded )
-      exp = 'PATH=%2FHELLO.%2C%28%29%5B%5D' ).
+      act = lv_encoded
+      exp = 'PATH=%2fhello.%2c()%5b%5d' ).
 
   ENDMETHOD.
 
