@@ -41,6 +41,9 @@ CLASS zcl_abapgit_gui_page_sett_pers DEFINITION
         git_default_values     TYPE string VALUE 'git_default_values',
         default_git_uname      TYPE string VALUE 'default_git_uname',
         default_git_email      TYPE string VALUE 'default_git_email',
+        commit_signing         TYPE string VALUE 'commit_signing',
+        sign_ssh_keygen        TYPE string VALUE 'sign_ssh_keygen',
+        sign_ssh_key           TYPE string VALUE 'sign_ssh_key',
       END OF c_id.
     CONSTANTS:
       BEGIN OF c_event,
@@ -202,6 +205,18 @@ CLASS zcl_abapgit_gui_page_sett_pers IMPLEMENTATION.
     )->text(
       iv_name          = c_id-default_git_email
       iv_label         = 'Default Email'
+    )->start_group(
+      iv_name          = c_id-commit_signing
+      iv_label         = 'Commit Signing (SSH, SAP GUI only)'
+      iv_hint          = 'Signs commits on your PC with ssh-keygen. Leave empty to push unsigned'
+    )->text(
+      iv_name          = c_id-sign_ssh_keygen
+      iv_label         = 'Path to ssh-keygen'
+      iv_hint          = 'Full path on your PC, e.g. C:\Windows\System32\OpenSSH\ssh-keygen.exe'
+    )->text(
+      iv_name          = c_id-sign_ssh_key
+      iv_label         = 'Path to SSH Signing Key'
+      iv_hint          = 'Full path on your PC (.pub key if using ssh-agent, or unencrypted private key)'
     )->command(
       iv_label         = 'Save Settings'
       iv_cmd_type      = zif_abapgit_html_form=>c_cmd_type-input_main
@@ -267,6 +282,14 @@ CLASS zcl_abapgit_gui_page_sett_pers IMPLEMENTATION.
     ro_form_data->set(
       iv_key = c_id-default_git_email
       iv_val = |{ ms_settings-default_git_email }| ).
+
+    " Commit Signing
+    ro_form_data->set(
+      iv_key = c_id-sign_ssh_keygen
+      iv_val = |{ ms_settings-sign_ssh_keygen }| ).
+    ro_form_data->set(
+      iv_key = c_id-sign_ssh_key
+      iv_val = |{ ms_settings-sign_ssh_key }| ).
 
   ENDMETHOD.
 
@@ -360,6 +383,12 @@ CLASS zcl_abapgit_gui_page_sett_pers IMPLEMENTATION.
     ms_settings-default_git_uname = mo_form_data->get( c_id-default_git_uname ).
     ms_settings-default_git_email = mo_form_data->get( c_id-default_git_email ).
 
+    " Commit Signing
+    ms_settings-sign_ssh_keygen = zcl_abapgit_commit_signer=>normalize_path(
+      mo_form_data->get( c_id-sign_ssh_keygen ) ).
+    ms_settings-sign_ssh_key = zcl_abapgit_commit_signer=>normalize_path(
+      mo_form_data->get( c_id-sign_ssh_key ) ).
+
     " Store in DB
     mo_settings->set_user_settings( ms_settings ).
 
@@ -377,7 +406,10 @@ CLASS zcl_abapgit_gui_page_sett_pers IMPLEMENTATION.
 
   METHOD validate_form.
 
-    DATA lx_error TYPE REF TO zcx_abapgit_exception.
+    DATA: lx_error  TYPE REF TO zcx_abapgit_exception,
+          lv_keygen TYPE string,
+          lv_key    TYPE string,
+          lv_field  TYPE string.
 
     ro_validation_log = zcl_abapgit_html_form_utils=>create( mo_form )->validate( io_form_data ).
 
@@ -386,6 +418,24 @@ CLASS zcl_abapgit_gui_page_sett_pers IMPLEMENTATION.
       CATCH zcx_abapgit_exception INTO lx_error.
         ro_validation_log->set(
           iv_key = c_id-label_colors
+          iv_val = lx_error->get_text( ) ).
+    ENDTRY.
+
+    lv_keygen = zcl_abapgit_commit_signer=>normalize_path( io_form_data->get( c_id-sign_ssh_keygen ) ).
+    lv_key    = zcl_abapgit_commit_signer=>normalize_path( io_form_data->get( c_id-sign_ssh_key ) ).
+
+    TRY.
+        zcl_abapgit_commit_signer=>validate_settings(
+          iv_ssh_keygen = lv_keygen
+          iv_ssh_key    = lv_key ).
+      CATCH zcx_abapgit_exception INTO lx_error.
+        IF lv_keygen IS INITIAL OR lx_error->get_text( ) CS 'ssh-keygen'.
+          lv_field = c_id-sign_ssh_keygen.
+        ELSE.
+          lv_field = c_id-sign_ssh_key.
+        ENDIF.
+        ro_validation_log->set(
+          iv_key = lv_field
           iv_val = lx_error->get_text( ) ).
     ENDTRY.
 

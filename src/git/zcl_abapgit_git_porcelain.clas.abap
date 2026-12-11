@@ -568,6 +568,8 @@ CLASS zcl_abapgit_git_porcelain IMPLEMENTATION.
           lv_pack   TYPE xstring,
           ls_object LIKE LINE OF et_new_objects,
           ls_commit TYPE zcl_abapgit_git_pack=>ty_commit,
+          lv_signature TYPE string,
+          li_exit   TYPE REF TO zif_abapgit_exit,
           lv_uindex TYPE sy-index.
 
     FIELD-SYMBOLS: <ls_tree> LIKE LINE OF it_trees,
@@ -599,6 +601,22 @@ CLASS zcl_abapgit_git_porcelain IMPLEMENTATION.
     ls_commit-parent2   = iv_parent2.
     ls_commit-body      = is_comment-comment.
     lv_commit = zcl_abapgit_git_pack=>encode_commit( ls_commit ).
+
+* the signature covers the commit object as it is without the gpgsig header
+    li_exit = zcl_abapgit_exit=>get_instance( ).
+    li_exit->sign_commit(
+      EXPORTING
+        iv_commit    = lv_commit
+      CHANGING
+        cv_signature = lv_signature ).
+* no signature from the exit, sign on the PC of the user if configured in the personal settings
+    IF lv_signature IS INITIAL.
+      lv_signature = zcl_abapgit_commit_signer=>create_signature( lv_commit ).
+    ENDIF.
+    IF lv_signature IS NOT INITIAL.
+      ls_commit-gpgsig = zcl_abapgit_git_pack=>format_gpgsig( lv_signature ).
+      lv_commit = zcl_abapgit_git_pack=>encode_commit( ls_commit ).
+    ENDIF.
 
     ls_object-sha1 = zcl_abapgit_hash=>sha1_commit( lv_commit ).
     ls_object-type = zif_abapgit_git_definitions=>c_type-commit.
