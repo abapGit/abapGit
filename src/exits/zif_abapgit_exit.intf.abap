@@ -205,6 +205,14 @@ INTERFACE zif_abapgit_exit PUBLIC.
     CHANGING
       !ct_files   TYPE zif_abapgit_definitions=>ty_files_item_tt.
 
+  METHODS sign_commit
+    IMPORTING
+      !iv_commit    TYPE xstring
+    CHANGING
+      !cv_signature TYPE string
+    RAISING
+      zcx_abapgit_exception.
+
   METHODS validate_before_pull
     IMPORTING
       !ii_repo   TYPE REF TO zif_abapgit_repo
