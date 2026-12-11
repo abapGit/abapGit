@@ -27,6 +27,11 @@ CLASS zcl_abapgit_utils DEFINITION
         VALUE(rv_table) TYPE string
       RAISING
         zcx_abapgit_exception.
+    CLASS-METHODS check_table_display_auth
+      IMPORTING
+        iv_table TYPE csequence
+      RAISING
+        zcx_abapgit_exception.
   PROTECTED SECTION.
   PRIVATE SECTION.
 ENDCLASS.
@@ -44,6 +49,31 @@ CLASS zcl_abapgit_utils IMPLEMENTATION.
        iv_data CS cl_abap_char_utilities=>newline AND
        iv_data NS cl_abap_char_utilities=>cr_lf.
       zcx_abapgit_exception=>raise( 'Incorrect source format: Requires CRLF instead of LF' ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD check_table_display_auth.
+
+    " Table maintenance authorization (S_TABU_DIS or S_TABU_NAM) to display the table
+    DATA lv_table TYPE tabname.
+
+    lv_table = iv_table.
+
+    CALL FUNCTION 'VIEW_AUTHORITY_CHECK'
+      EXPORTING
+        view_action                    = 'S'
+        view_name                      = lv_table
+        no_warning_for_clientindep     = abap_true
+      EXCEPTIONS
+        invalid_action                 = 1
+        no_authority                   = 2
+        no_clientindependent_authority = 3
+        table_not_found                = 4
+        OTHERS                         = 5.
+    IF sy-subrc <> 0.
+      zcx_abapgit_exception=>raise( |No authorization to display table { iv_table }| ).
     ENDIF.
 
   ENDMETHOD.

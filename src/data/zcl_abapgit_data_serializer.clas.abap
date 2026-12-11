@@ -77,6 +77,7 @@ CLASS zcl_abapgit_data_serializer IMPLEMENTATION.
     FIELD-SYMBOLS <lg_tab> TYPE ANY TABLE.
 
     lv_table = zcl_abapgit_utils=>check_table_name( iv_name ).
+    zcl_abapgit_utils=>check_table_display_auth( lv_table ).
     rr_data = zcl_abapgit_data_utils=>build_table_itab( lv_table ).
     ASSIGN rr_data->* TO <lg_tab>.
 
