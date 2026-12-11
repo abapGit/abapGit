@@ -295,7 +295,7 @@ CLASS ltcl_test IMPLEMENTATION.
   METHOD objnamelen_spill_next_field.
 
 *   OBJNAMELEN longer than the name field: the padding lands in the next key field,
-*   which is then restricted to initial. Pins current behavior, see review finding 2.
+*   which is then restricted to initial. Pins the current behavior when OBJNAMELEN exceeds the key field length.
     cl_abap_unit_assert=>assert_equals(
       exp = `PGMID = 'R3TR' AND OBJECT = ''`
       act = create_cut_tadir(
