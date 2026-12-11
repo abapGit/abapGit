@@ -271,8 +271,7 @@ CLASS zcl_abapgit_tadir IMPLEMENTATION.
   METHOD remove_svim_with_tobj.
 
     " SVIM (view/table maintenance) transports TVDIR and TVIMF, which the maintenance
-    " object (TOBJ) serializes as well. Skip SVIM only if such a TOBJ exists; without
-    " one, keep the entry so that it is reported as unsupported instead of lost.
+    " object (TOBJ) serializes as well. Skip SVIM only if such a TOBJ exists.
     DATA lv_objectname TYPE tadir-obj_name.
 
     FIELD-SYMBOLS <ls_tadir> LIKE LINE OF ct_tadir.
