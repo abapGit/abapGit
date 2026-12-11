@@ -88,11 +88,11 @@ CLASS zcl_abapgit_data_utils IMPLEMENTATION.
 
   METHOD build_table_itab.
 
-    DATA lo_type   TYPE REF TO cl_abap_typedescr.
-    DATA lo_data   TYPE REF TO cl_abap_structdescr.
-    DATA lo_table  TYPE REF TO cl_abap_tabledescr.
-    DATA lt_keys   TYPE abap_table_keydescr_tab.
-    DATA lt_names  TYPE ty_names.
+    DATA lo_type  TYPE REF TO cl_abap_typedescr.
+    DATA lo_data  TYPE REF TO cl_abap_structdescr.
+    DATA lo_table TYPE REF TO cl_abap_tabledescr.
+    DATA lt_keys  TYPE abap_table_keydescr_tab.
+    DATA lt_names TYPE ty_names.
 
     FIELD-SYMBOLS <lv_name>      LIKE LINE OF lt_names.
     FIELD-SYMBOLS <ls_key>       LIKE LINE OF lt_keys.
