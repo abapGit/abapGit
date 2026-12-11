@@ -474,17 +474,29 @@ CLASS zcl_abapgit_gui_page_data IMPLEMENTATION.
   METHOD validate_where_clause.
 
     DATA:
+      lv_table TYPE string,
       lv_where TYPE string,
       lv_count TYPE i,
       lv_total TYPE i,
       lx_error TYPE REF TO cx_root.
 
+    lv_table = zcl_abapgit_utils=>check_table_name( iv_table_name ).
+
+    TRY.
+        zcl_abapgit_utils=>check_table_display_auth( lv_table ).
+      CATCH zcx_abapgit_exception INTO lx_error.
+        co_validation_log->set(
+          iv_key = c_id-table
+          iv_val = lx_error->get_text( ) ).
+        RETURN.
+    ENDTRY.
+
     TRY.
         IF it_where IS INITIAL.
-          SELECT COUNT(*) FROM (iv_table_name) INTO lv_total.
+          SELECT COUNT(*) FROM (lv_table) INTO lv_total.
         ELSE.
           LOOP AT it_where INTO lv_where.
-            SELECT COUNT(*) FROM (iv_table_name) INTO lv_count WHERE (lv_where).
+            SELECT COUNT(*) FROM (lv_table) INTO lv_count WHERE (lv_where).
             lv_total = lv_total + lv_count.
           ENDLOOP.
         ENDIF.
