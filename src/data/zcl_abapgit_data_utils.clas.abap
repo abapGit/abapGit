@@ -6,7 +6,7 @@ CLASS zcl_abapgit_data_utils DEFINITION
     TYPES ty_names TYPE STANDARD TABLE OF abap_compname WITH DEFAULT KEY .
     CLASS-METHODS build_table_itab
       IMPORTING
-        !iv_name       TYPE tadir-obj_name
+        !iv_name       TYPE csequence
       RETURNING
         VALUE(rr_data) TYPE REF TO data
       RAISING
@@ -88,11 +88,12 @@ CLASS zcl_abapgit_data_utils IMPLEMENTATION.
 
   METHOD build_table_itab.
 
-    DATA lo_type   TYPE REF TO cl_abap_typedescr.
-    DATA lo_data   TYPE REF TO cl_abap_structdescr.
-    DATA lo_table  TYPE REF TO cl_abap_tabledescr.
-    DATA lt_keys   TYPE abap_table_keydescr_tab.
-    DATA lt_names  TYPE ty_names.
+    DATA lo_type  TYPE REF TO cl_abap_typedescr.
+    DATA lo_data  TYPE REF TO cl_abap_structdescr.
+    DATA lo_table TYPE REF TO cl_abap_tabledescr.
+    DATA lt_keys  TYPE abap_table_keydescr_tab.
+    DATA lt_names TYPE ty_names.
+    DATA lv_name  TYPE tadir-obj_name.
 
     FIELD-SYMBOLS <lv_name>      LIKE LINE OF lt_names.
     FIELD-SYMBOLS <ls_key>       LIKE LINE OF lt_keys.
@@ -115,7 +116,8 @@ CLASS zcl_abapgit_data_utils IMPLEMENTATION.
 
         " Get primary key to ensure unique entries
         IF lo_data->is_ddic_type( ) = abap_true.
-          lt_names = list_key_fields( iv_name ).
+          lv_name = iv_name.
+          lt_names = list_key_fields( lv_name ).
 
           APPEND INITIAL LINE TO lt_keys ASSIGNING <ls_key>.
           <ls_key>-access_kind = cl_abap_tabledescr=>tablekind_hashed.
