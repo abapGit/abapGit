@@ -292,7 +292,7 @@ CLASS zcl_abapgit_object_doma IMPLEMENTATION.
         AND ddlanguage <> mv_language
         AND as4local = 'A'
         AND as4vers = '0000'
-        ORDER BY PRIMARY KEY.                             "#EC CI_SUBRC
+        ORDER BY PRIMARY KEY.             "#EC CI_SUBRC "#EC CI_GENBUFF
 
       LOOP AT lt_dd07t ASSIGNING <ls_dd07t>.
         READ TABLE it_dd07v WITH KEY valpos = <ls_dd07t>-valpos TRANSPORTING NO FIELDS.
