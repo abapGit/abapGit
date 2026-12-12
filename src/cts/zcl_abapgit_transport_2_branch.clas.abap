@@ -16,10 +16,10 @@ CLASS zcl_abapgit_transport_2_branch DEFINITION
 
     METHODS generate_commit_message
       IMPORTING
-        !is_transport_to_branch TYPE zif_abapgit_definitions=>ty_transport_to_branch
-        !iv_repo_url            TYPE string OPTIONAL
+        !ii_repo_online  TYPE REF TO zif_abapgit_repo_online
+        !iv_commit_text  TYPE string
       RETURNING
-        VALUE(rs_comment)       TYPE zif_abapgit_git_definitions=>ty_comment
+        VALUE(rs_commit) TYPE zif_abapgit_services_git=>ty_commit_fields
       RAISING
         zcx_abapgit_exception .
     METHODS stage_transport_objects
@@ -41,7 +41,7 @@ CLASS zcl_abapgit_transport_2_branch IMPLEMENTATION.
   METHOD create.
     DATA:
       lv_branch_name     TYPE string,
-      ls_comment         TYPE zif_abapgit_git_definitions=>ty_comment,
+      ls_commit          TYPE zif_abapgit_services_git=>ty_commit_fields,
       lo_stage           TYPE REF TO zcl_abapgit_stage,
       ls_stage_objects   TYPE zif_abapgit_definitions=>ty_stage_files,
       lt_object_statuses TYPE zif_abapgit_definitions=>ty_results_tt.
@@ -58,63 +58,39 @@ CLASS zcl_abapgit_transport_2_branch IMPLEMENTATION.
     lt_object_statuses = zcl_abapgit_repo_status=>calculate( ii_repo_online ).
 
     stage_transport_objects(
-       it_transport_objects = it_transport_objects
-       io_stage             = lo_stage
-       is_stage_objects     = ls_stage_objects
-       it_object_statuses   = lt_object_statuses ).
+      it_transport_objects = it_transport_objects
+      io_stage             = lo_stage
+      is_stage_objects     = ls_stage_objects
+      it_object_statuses   = lt_object_statuses ).
 
-    ls_comment = generate_commit_message(
-      is_transport_to_branch = is_transport_to_branch
-      iv_repo_url            = ii_repo_online->get_url( ) ).
+    ls_commit = generate_commit_message(
+      iv_commit_text = is_transport_to_branch-commit_text
+      ii_repo_online = ii_repo_online ).
 
-    zcl_abapgit_repo_factory=>get_repo_push( ii_repo_online )->push(
-      is_comment = ls_comment
-      io_stage   = lo_stage ).
+    zcl_abapgit_services_git=>commit(
+      is_commit      = ls_commit
+      ii_repo_online = ii_repo_online
+      io_stage       = lo_stage ).
+
   ENDMETHOD.
 
 
   METHOD generate_commit_message.
 
-    DATA: li_user TYPE REF TO zif_abapgit_persist_user,
-          li_exit TYPE REF TO zif_abapgit_exit.
-
-    li_user = zcl_abapgit_persist_factory=>get_user( ).
-
-    IF iv_repo_url IS NOT INITIAL.
-      rs_comment-committer-name  = li_user->get_repo_git_user_name( iv_repo_url ).
-      rs_comment-committer-email = li_user->get_repo_git_user_email( iv_repo_url ).
-    ENDIF.
-
-    IF rs_comment-committer-name IS INITIAL.
-      rs_comment-committer-name = li_user->get_default_git_user_name( ).
-    ENDIF.
-    IF rs_comment-committer-name IS INITIAL.
-      rs_comment-committer-name = zcl_abapgit_env_factory=>get_user_record( )->get_name( sy-uname ).
-    ENDIF.
-
-    IF rs_comment-committer-email IS INITIAL.
-      rs_comment-committer-email = li_user->get_default_git_user_email( ).
-    ENDIF.
-    IF rs_comment-committer-email IS INITIAL.
-      rs_comment-committer-email = zcl_abapgit_env_factory=>get_user_record( )->get_email( sy-uname ).
-    ENDIF.
-
-    li_exit = zcl_abapgit_exit=>get_instance( ).
-    li_exit->change_committer_info(
+    zcl_abapgit_services_git=>get_commit_defaults(
       EXPORTING
-        iv_repo_url = iv_repo_url
+        ii_repo_online = ii_repo_online
       CHANGING
-        cv_name     = rs_comment-committer-name
-        cv_email    = rs_comment-committer-email ).
+        cs_commit      = rs_commit ).
 
-    IF rs_comment-committer-name IS INITIAL.
-      rs_comment-committer-name = sy-uname.
+    IF rs_commit-committer_name IS INITIAL.
+      rs_commit-committer_name = sy-uname.
     ENDIF.
-    IF rs_comment-committer-email IS INITIAL.
-      rs_comment-committer-email = |{ rs_comment-committer-name }@localhost|.
+    IF rs_commit-committer_email IS INITIAL.
+      rs_commit-committer_email = |{ rs_commit-committer_name }@localhost|.
     ENDIF.
 
-    rs_comment-comment = is_transport_to_branch-commit_text.
+    rs_commit-comment = iv_commit_text.
 
   ENDMETHOD.
 

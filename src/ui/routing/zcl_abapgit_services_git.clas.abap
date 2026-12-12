@@ -45,9 +45,18 @@ CLASS zcl_abapgit_services_git DEFINITION
         zcx_abapgit_exception.
     CLASS-METHODS commit
       IMPORTING
+        !ii_repo_online    TYPE REF TO zif_abapgit_repo_online
+        !is_commit         TYPE zif_abapgit_services_git=>ty_commit_fields
+        !io_stage          TYPE REF TO zcl_abapgit_stage
+        !iv_save_committer TYPE abap_bool DEFAULT abap_false
+      RAISING
+        zcx_abapgit_exception.
+
+    CLASS-METHODS get_commit_defaults
+      IMPORTING
         !ii_repo_online TYPE REF TO zif_abapgit_repo_online
-        !is_commit      TYPE zif_abapgit_services_git=>ty_commit_fields
-        !io_stage       TYPE REF TO zcl_abapgit_stage
+      CHANGING
+        cs_commit       TYPE zif_abapgit_services_git=>ty_commit_fields
       RAISING
         zcx_abapgit_exception.
 
@@ -66,7 +75,7 @@ ENDCLASS.
 
 
 
-CLASS ZCL_ABAPGIT_SERVICES_GIT IMPLEMENTATION.
+CLASS zcl_abapgit_services_git IMPLEMENTATION.
 
 
   METHOD commit.
@@ -74,11 +83,13 @@ CLASS ZCL_ABAPGIT_SERVICES_GIT IMPLEMENTATION.
     DATA: ls_comment TYPE zif_abapgit_git_definitions=>ty_comment,
           li_user    TYPE REF TO zif_abapgit_persist_user.
 
-    li_user = zcl_abapgit_persist_factory=>get_user( ).
-    li_user->set_repo_git_user_name( iv_url      = ii_repo_online->get_url( )
-                                     iv_username = is_commit-committer_name ).
-    li_user->set_repo_git_user_email( iv_url   = ii_repo_online->get_url( )
-                                      iv_email = is_commit-committer_email ).
+    IF iv_save_committer = abap_true.
+      li_user = zcl_abapgit_persist_factory=>get_user( ).
+      li_user->set_repo_git_user_name( iv_url      = ii_repo_online->get_url( )
+                                       iv_username = is_commit-committer_name ).
+      li_user->set_repo_git_user_email( iv_url   = ii_repo_online->get_url( )
+                                        iv_email = is_commit-committer_email ).
+    ENDIF.
 
     IF is_commit-committer_name IS INITIAL.
       zcx_abapgit_exception=>raise( 'Commit: Committer name empty' ).
@@ -142,35 +153,6 @@ CLASS ZCL_ABAPGIT_SERVICES_GIT IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD create_branch_from.
-
-    DATA: li_repo_online   TYPE REF TO zif_abapgit_repo_online,
-          li_popups        TYPE REF TO zif_abapgit_popups,
-          ls_source_branch TYPE zif_abapgit_git_definitions=>ty_git_branch.
-
-
-    li_repo_online ?= zcl_abapgit_repo_srv=>get_instance( )->get( iv_key ).
-
-    " Choose the source branch that the new branch will be created from
-    li_popups = zcl_abapgit_ui_factory=>get_popups( ).
-    ls_source_branch = li_popups->branch_list_popup(
-      iv_url                 = li_repo_online->get_url( )
-      iv_default_branch      = li_repo_online->get_selected_branch( )
-      iv_title               = 'Create Branch From'
-      iv_text                = 'Select the source branch for the new branch'
-      iv_show_switch_message = abap_false ).
-    IF ls_source_branch-name IS INITIAL.
-      RAISE EXCEPTION TYPE zcx_abapgit_cancel.
-    ENDIF.
-
-    create_branch_common(
-      iv_key                = iv_key
-      iv_source_branch_name = ls_source_branch-name
-      iv_source_commit      = ls_source_branch-sha1 ).
-
-  ENDMETHOD.
-
-
   METHOD create_branch_common.
 
     DATA: lv_name        TYPE string,
@@ -201,6 +183,35 @@ CLASS ZCL_ABAPGIT_SERVICES_GIT IMPLEMENTATION.
     lv_msg = |Branch created from { zcl_abapgit_git_branch_utils=>get_display_name( iv_source_branch_name )
       } as new branch { zcl_abapgit_git_branch_utils=>get_display_name( lv_name ) }|.
     MESSAGE lv_msg TYPE 'S'.
+
+  ENDMETHOD.
+
+
+  METHOD create_branch_from.
+
+    DATA: li_repo_online   TYPE REF TO zif_abapgit_repo_online,
+          li_popups        TYPE REF TO zif_abapgit_popups,
+          ls_source_branch TYPE zif_abapgit_git_definitions=>ty_git_branch.
+
+
+    li_repo_online ?= zcl_abapgit_repo_srv=>get_instance( )->get( iv_key ).
+
+    " Choose the source branch that the new branch will be created from
+    li_popups = zcl_abapgit_ui_factory=>get_popups( ).
+    ls_source_branch = li_popups->branch_list_popup(
+      iv_url                 = li_repo_online->get_url( )
+      iv_default_branch      = li_repo_online->get_selected_branch( )
+      iv_title               = 'Create Branch From'
+      iv_text                = 'Select the source branch for the new branch'
+      iv_show_switch_message = abap_false ).
+    IF ls_source_branch-name IS INITIAL.
+      RAISE EXCEPTION TYPE zcx_abapgit_cancel.
+    ENDIF.
+
+    create_branch_common(
+      iv_key                = iv_key
+      iv_source_branch_name = ls_source_branch-name
+      iv_source_commit      = ls_source_branch-sha1 ).
 
   ENDMETHOD.
 
@@ -237,6 +248,48 @@ CLASS ZCL_ABAPGIT_SERVICES_GIT IMPLEMENTATION.
     lv_text = |Tag { is_tag-display_name } deleted|.
 
     MESSAGE lv_text TYPE 'S'.
+
+  ENDMETHOD.
+
+
+  METHOD get_commit_defaults.
+
+    DATA:
+      lv_repo_url      TYPE string,
+      li_user_settings TYPE REF TO zif_abapgit_persist_user,
+      li_user_record   TYPE REF TO zif_abapgit_user_record,
+      li_exit          TYPE REF TO zif_abapgit_exit.
+
+    li_user_settings = zcl_abapgit_persist_factory=>get_user( ).
+    li_user_record   = zcl_abapgit_env_factory=>get_user_record( ).
+    lv_repo_url      = ii_repo_online->get_url( ).
+
+    IF lv_repo_url IS NOT INITIAL.
+      cs_commit-committer_name  = li_user_settings->get_repo_git_user_name( lv_repo_url ).
+      cs_commit-committer_email = li_user_settings->get_repo_git_user_email( lv_repo_url ).
+    ENDIF.
+
+    IF cs_commit-committer_name IS INITIAL.
+      cs_commit-committer_name = li_user_settings->get_default_git_user_name( ).
+    ENDIF.
+    IF cs_commit-committer_name IS INITIAL.
+      cs_commit-committer_name = li_user_record->get_name( sy-uname ).
+    ENDIF.
+
+    IF cs_commit-committer_email IS INITIAL.
+      cs_commit-committer_email = li_user_settings->get_default_git_user_email( ).
+    ENDIF.
+    IF cs_commit-committer_email IS INITIAL.
+      cs_commit-committer_email = li_user_record->get_email( sy-uname ).
+    ENDIF.
+
+    li_exit = zcl_abapgit_exit=>get_instance( ).
+    li_exit->change_committer_info(
+      EXPORTING
+        iv_repo_url = lv_repo_url
+      CHANGING
+        cv_name     = cs_commit-committer_name
+        cv_email    = cs_commit-committer_email ).
 
   ENDMETHOD.
 
