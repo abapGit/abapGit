@@ -59,6 +59,8 @@
       "swbm_c_type_wdy_application",
       "swbm_version_active",
       "swbm_version_inactive",
+      "swfcn_p_dataref",
+      "swfcn_p_is_null",
       "swfco_org_standard_task",
       "swfco_org_workflow_template",
       "wbmr_c_skwf_folder_class",

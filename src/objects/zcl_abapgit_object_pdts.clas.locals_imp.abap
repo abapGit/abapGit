@@ -201,7 +201,8 @@ CLASS lcl_task_definition IMPLEMENTATION.
     DATA: li_container       TYPE REF TO if_swf_cnt_element_access_1,
           lt_user_elements   TYPE swfdnamtab,
           lt_system_elements TYPE swfdnamtab,
-          lv_element         TYPE swfdname.
+          lv_element         TYPE swfdname,
+          lv_props           TYPE swfdbits64.
 
     li_container = mo_taskdef->container.
 
@@ -214,13 +215,18 @@ CLASS lcl_task_definition IMPLEMENTATION.
 
     LOOP AT lt_system_elements INTO lv_element.
       READ TABLE lt_user_elements WITH KEY table_line = lv_element TRANSPORTING NO FIELDS.
-      IF sy-subrc <> 0.
-        TRY.
+      TRY.
+          IF sy-subrc <> 0.
             li_container->element_remove( name = lv_element ).
-          CATCH cx_swf_cnt_container ##NO_HANDLER.
-            "Shouldn't happen, doesn't matter if it does
-        ENDTRY.
-      ENDIF.
+          ELSE.
+            lv_props = li_container->element_get_props( name = lv_element ).
+            IF lv_props O swfcn_p_dataref AND lv_props O swfcn_p_is_null.
+              li_container->element_remove( name = lv_element ).
+            ENDIF.
+          ENDIF.
+        CATCH cx_swf_cnt_container ##NO_HANDLER.
+          "Shouldn't happen, doesn't matter if it does
+      ENDTRY.
     ENDLOOP.
 
     ri_result ?= li_container.
