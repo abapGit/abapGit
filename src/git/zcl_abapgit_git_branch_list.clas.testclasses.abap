@@ -18,7 +18,8 @@ CLASS ltcl_parse DEFINITION FOR TESTING
       parse_works FOR TESTING RAISING zcx_abapgit_exception,
       captcha_response_is_caught FOR TESTING RAISING zcx_abapgit_exception,
       parse_raw FOR TESTING RAISING cx_static_check,
-      use_refs_if_head_is_missing FOR TESTING RAISING cx_static_check.
+      use_refs_if_head_is_missing FOR TESTING RAISING cx_static_check,
+      empty_repo_flush_only FOR TESTING RAISING zcx_abapgit_exception.
 
     DATA: mt_data TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
 
@@ -111,6 +112,27 @@ CLASS ltcl_parse IMPLEMENTATION.
     APPEND '0000' TO mt_data.
 
     parse( 1 ).
+
+  ENDMETHOD.
+
+  METHOD empty_repo_flush_only.
+* empty repository on git < 2.41: no capabilities^{} line, only flush packets
+
+    DATA lv_data TYPE string.
+    DATA lt_list TYPE zif_abapgit_git_definitions=>ty_git_branch_list_tt.
+    DATA lv_head TYPE string.
+
+    lv_data = |001e# service=git-upload-pack\n00000000|.
+
+    zcl_abapgit_git_branch_list=>parse_branch_list(
+      EXPORTING
+        iv_data        = lv_data
+      IMPORTING
+        et_list        = lt_list
+        ev_head_symref = lv_head ).
+
+    cl_abap_unit_assert=>assert_initial( lt_list ).
+    cl_abap_unit_assert=>assert_initial( lv_head ).
 
   ENDMETHOD.
 
