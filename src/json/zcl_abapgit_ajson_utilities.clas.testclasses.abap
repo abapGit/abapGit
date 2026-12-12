@@ -555,7 +555,7 @@ CLASS ltcl_json_utils IMPLEMENTATION.
     DATA li_iterator TYPE REF TO zif_abapgit_ajson_iterator.
     DATA lx TYPE REF TO zcx_abapgit_ajson_error.
 
-    li_cut = zcl_abapgit_ajson=>create_empty( ).
+    li_cut = zcl_abapgit_ajson=>new( ).
     li_cut->touch_array( '/a' ).
     li_cut->touch_array( '/b' ).
     li_cut->touch_array( '/c' ).
@@ -639,7 +639,7 @@ CLASS ltcl_json_utils IMPLEMENTATION.
     DATA li_iterator TYPE REF TO zif_abapgit_ajson_iterator.
     DATA lx TYPE REF TO zcx_abapgit_ajson_error.
 
-    li_cut = zcl_abapgit_ajson=>create_empty( ).
+    li_cut = zcl_abapgit_ajson=>new( ).
     li_cut->touch_array( '/array' ).
     li_cut->set(
       iv_path = '/b/b'

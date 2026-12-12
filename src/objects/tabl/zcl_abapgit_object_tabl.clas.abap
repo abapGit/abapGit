@@ -12,6 +12,7 @@ CLASS zcl_abapgit_object_tabl DEFINITION
     "! get additional data like table authorization group
     "! @parameter iv_tabname | name of the table
     METHODS read_extras IMPORTING iv_tabname            TYPE ddobjname
+                                  is_dd02v              TYPE dd02v OPTIONAL
                         RETURNING VALUE(rs_tabl_extras) TYPE zif_abapgit_object_tabl=>ty_tabl_extras
                         RAISING   zcx_abapgit_exception.
 
@@ -452,7 +453,11 @@ CLASS zcl_abapgit_object_tabl IMPLEMENTATION.
 
     SELECT SINGLE * FROM tddat INTO rs_tabl_extras-tddat WHERE tabname = iv_tabname.
 
-    rs_tabl_extras-abap_language_version = get_abap_language_version( ).
+    IF is_dd02v IS SUPPLIED.
+      rs_tabl_extras-abap_language_version = get_abap_language_version( is_dd02v ).
+    ELSE.
+      rs_tabl_extras-abap_language_version = get_abap_language_version( ).
+    ENDIF.
 
   ENDMETHOD.
 
@@ -1006,7 +1011,9 @@ CLASS zcl_abapgit_object_tabl IMPLEMENTATION.
 
     serialize_idoc_segment( CHANGING cs_internal = ls_internal ).
 
-    ls_internal-extras = read_extras( lv_name ).
+    ls_internal-extras = read_extras(
+      iv_tabname = lv_name
+      is_dd02v   = ls_internal-dd02v ).
 
     lcl_tabl_xml=>add(
       io_xml      = io_xml

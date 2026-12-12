@@ -56,10 +56,10 @@ CLASS zcl_abapgit_object_pdxx_super IMPLEMENTATION.
     SELECT SINGLE uname
       INTO rv_user
       FROM hrs1201
-      WHERE otype = ms_item-obj_type AND
-            objid = ms_item-obj_name.
+      WHERE otype = ms_objkey-otype AND
+            objid = ms_objkey-objid.
 
-    IF sy-subrc <> 0.
+    IF sy-subrc <> 0 OR rv_user IS INITIAL.
       rv_user = c_user_unknown.
     ENDIF.
 

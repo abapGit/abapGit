@@ -71,6 +71,12 @@ CLASS zcl_abapgit_objects_super DEFINITION
         !it_dokil       TYPE zif_abapgit_definitions=>ty_dokil_tt OPTIONAL
       RAISING
         zcx_abapgit_exception .
+    METHODS serialize_longtexts_multiple
+      IMPORTING
+        !ii_xml          TYPE REF TO zif_abapgit_xml_output
+        !it_longtext_ids TYPE zif_abapgit_longtexts=>ty_longtext_ids
+      RAISING
+        zcx_abapgit_exception .
     METHODS deserialize_longtexts
       IMPORTING
         !ii_xml           TYPE REF TO zif_abapgit_xml_input
@@ -101,6 +107,8 @@ CLASS zcl_abapgit_objects_super DEFINITION
       RAISING
         zcx_abapgit_exception .
     METHODS get_abap_language_version
+      IMPORTING
+        !ig_header                      TYPE any OPTIONAL
       RETURNING
         VALUE(rv_abap_language_version) TYPE uccheck
       RAISING
@@ -326,6 +334,21 @@ CLASS zcl_abapgit_objects_super IMPLEMENTATION.
 
   METHOD get_abap_language_version.
 
+    FIELD-SYMBOLS <lv_abap_language_version> TYPE any.
+
+    IF ms_item-abap_language_version = zcl_abapgit_abap_language_vers=>c_no_abap_language_version.
+      RETURN.
+    ENDIF.
+
+    IF ig_header IS SUPPLIED.
+      ASSIGN COMPONENT 'ABAP_LANGUAGE_VERSION' OF STRUCTURE ig_header TO <lv_abap_language_version>.
+      IF sy-subrc = 0.
+        rv_abap_language_version = <lv_abap_language_version>.
+        clear_abap_language_version( CHANGING cv_abap_language_version = rv_abap_language_version ).
+        RETURN.
+      ENDIF.
+    ENDIF.
+
     " This is limited to DDIC objects
     TRY.
         CALL METHOD ('CL_DD_ABAP_LANGUAGE_VERSION')=>get_abap_language_version
@@ -390,6 +413,17 @@ CLASS zcl_abapgit_objects_super IMPLEMENTATION.
       iv_longtext_id   = iv_longtext_id
       it_dokil         = it_dokil
       io_files         = mo_files ).
+  ENDMETHOD.
+
+
+  METHOD serialize_longtexts_multiple.
+
+    zcl_abapgit_factory=>get_longtexts( )->serialize_multiple(
+      iv_object_name  = ms_item-obj_name
+      it_longtext_ids = it_longtext_ids
+      io_i18n_params  = mo_i18n_params
+      ii_xml          = ii_xml ).
+
   ENDMETHOD.
 
 

@@ -38,7 +38,7 @@ CLASS zcl_abapgit_data_serializer IMPLEMENTATION.
 
   METHOD convert_itab_to_json.
 
-    DATA lo_ajson  TYPE REF TO zcl_abapgit_ajson.
+    DATA li_ajson  TYPE REF TO zif_abapgit_ajson.
     DATA lv_string TYPE string.
     DATA lx_ajson  TYPE REF TO zcx_abapgit_ajson_error.
 
@@ -47,19 +47,17 @@ CLASS zcl_abapgit_data_serializer IMPLEMENTATION.
     ASSIGN ir_data->* TO <lg_tab>.
 
     TRY.
-        lo_ajson = zcl_abapgit_ajson=>create_empty( ).
-        lo_ajson->keep_item_order( ).
-        lo_ajson->set(
+        li_ajson = zcl_abapgit_ajson=>new( ).
+        li_ajson->keep_item_order( ).
+        li_ajson->set(
           iv_path = '/'
           iv_val  = <lg_tab> ).
 
         IF iv_skip_initial = abap_true.
-          lo_ajson = zcl_abapgit_ajson=>create_from(
-            ii_source_json = lo_ajson
-            ii_filter      = zcl_abapgit_ajson_filter_lib=>create_empty_filter( ) ).
+          li_ajson = li_ajson->filter( zcl_abapgit_ajson_filter_lib=>create_empty_filter( ) ).
         ENDIF.
 
-        lv_string = lo_ajson->stringify( 2 ).
+        lv_string = li_ajson->stringify( 2 ).
       CATCH zcx_abapgit_ajson_error INTO lx_ajson.
         zcx_abapgit_exception=>raise( lx_ajson->get_text( ) ).
     ENDTRY.
@@ -74,18 +72,28 @@ CLASS zcl_abapgit_data_serializer IMPLEMENTATION.
     DATA lv_records TYPE i.
     DATA lv_where LIKE LINE OF it_where.
     DATA lx_sql TYPE REF TO cx_sy_sql_error.
+    DATA lv_table TYPE string.
 
     FIELD-SYMBOLS <lg_tab> TYPE ANY TABLE.
 
-    rr_data = zcl_abapgit_data_utils=>build_table_itab( iv_name ).
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+    TRY.
+        lv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = iv_name
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { iv_name }| ).
+    ENDTRY.
+    zcl_abapgit_utils=>check_table_display_auth( lv_table ).
+    rr_data = zcl_abapgit_data_utils=>build_table_itab( lv_table ).
     ASSIGN rr_data->* TO <lg_tab>.
 
     TRY.
         LOOP AT it_where INTO lv_where.
-          SELECT * FROM (iv_name) APPENDING TABLE <lg_tab> WHERE (lv_where) ORDER BY PRIMARY KEY.
+          SELECT * FROM (lv_table) APPENDING TABLE <lg_tab> WHERE (lv_where) ORDER BY PRIMARY KEY.
         ENDLOOP.
         IF lines( it_where ) = 0.
-          SELECT * FROM (iv_name) INTO TABLE <lg_tab> ORDER BY PRIMARY KEY.
+          SELECT * FROM (lv_table) INTO TABLE <lg_tab> ORDER BY PRIMARY KEY.
         ENDIF.
       CATCH cx_sy_sql_error INTO lx_sql.
         zcx_abapgit_exception=>raise(

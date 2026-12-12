@@ -136,6 +136,22 @@ CLASS zcl_abapgit_exit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD zif_abapgit_exit~adjust_pull_decisions.
+
+    IF gi_exit IS NOT INITIAL.
+      TRY.
+          gi_exit->adjust_pull_decisions(
+            EXPORTING
+              ii_repo   = ii_repo
+            CHANGING
+              cs_checks = cs_checks ).
+        CATCH cx_sy_ref_is_initial cx_sy_dyn_call_illegal_method ##NO_HANDLER.
+      ENDTRY.
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD zif_abapgit_exit~allow_sap_objects.
 
     IF gi_exit IS NOT INITIAL.

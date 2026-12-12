@@ -238,6 +238,7 @@ CLASS ltcl_prio_deserialization DEFINITION FINAL FOR TESTING
       enho_before_enhc FOR TESTING RAISING cx_static_check,
       xslt_before_clas FOR TESTING RAISING cx_static_check,
       xslt_before_prog FOR TESTING RAISING cx_static_check,
+      pdws_after_dependencies FOR TESTING RAISING cx_static_check,
 
       given
         IMPORTING
@@ -405,6 +406,28 @@ CLASS ltcl_prio_deserialization IMPLEMENTATION.
     when_deser_is_priorized( ).
     check( 'XSLT' ).
     check( 'PROG' ).
+  ENDMETHOD.
+
+  METHOD pdws_after_dependencies.
+
+    DATA ls_output LIKE LINE OF mt_output.
+
+    given( 'PDWS' ).
+    given( 'PDTS' ).
+    given( 'CLAS' ).
+    given( 'INTF' ).
+    given( 'SOBJ' ).
+    when_deser_is_priorized( ).
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = 5
+      act = lines( mt_output ) ).
+
+    READ TABLE mt_output INTO ls_output INDEX 5.
+    cl_abap_unit_assert=>assert_equals(
+      exp = 'PDWS'
+      act = ls_output-obj_type ).
+
   ENDMETHOD.
 
   METHOD ddls_before_dcls.

@@ -53,7 +53,7 @@ CLASS lcl_json_path DEFINITION CREATE PUBLIC.
       RETURNING VALUE(rv_result) TYPE abap_bool.
     CLASS-METHODS: to_json
       IMPORTING iv_json_path     TYPE string
-      RETURNING VALUE(ro_result) TYPE REF TO zcl_abapgit_ajson
+      RETURNING VALUE(ri_result) TYPE REF TO zif_abapgit_ajson
       RAISING   zcx_abapgit_ajson_error
                 zcx_abapgit_exception.
     CLASS-METHODS: is_primitiv
@@ -83,13 +83,13 @@ CLASS lcl_json_path IMPLEMENTATION.
                             iv_value         = lv_value
                   CHANGING  cv_json_string   = lv_json ).
 
-      ro_result = zcl_abapgit_ajson=>parse( lv_json ).
+      ri_result = zcl_abapgit_ajson=>parse( lv_json ).
     ELSE.
 
       REPLACE FIRST OCCURRENCE OF '$.' IN lv_path WITH ''.
       REPLACE '.' IN lv_path WITH '/'.
-      ro_result = zcl_abapgit_ajson=>create_empty( iv_keep_item_order = abap_true ).
-      ro_result->set( iv_path = lv_path
+      ri_result = zcl_abapgit_ajson=>new( iv_keep_item_order = abap_true ).
+      ri_result->set( iv_path = lv_path
                       iv_val  = lv_value ).
     ENDIF.
 

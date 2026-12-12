@@ -123,6 +123,7 @@ INTERFACE zif_abapgit_repo
   METHODS switch_repo_type
     IMPORTING
       iv_offline TYPE abap_bool
+      iv_url     TYPE string OPTIONAL
     RAISING
       zcx_abapgit_exception .
   METHODS refresh_local_object

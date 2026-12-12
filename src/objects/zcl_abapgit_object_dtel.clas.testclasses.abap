@@ -16,6 +16,10 @@ CLASS lcl_longtexts_double IMPLEMENTATION.
     RETURN.
   ENDMETHOD.
 
+  METHOD zif_abapgit_longtexts~serialize_multiple.
+    RETURN.
+  ENDMETHOD.
+
   METHOD zif_abapgit_longtexts~serialize_aff.
     RETURN.
   ENDMETHOD.

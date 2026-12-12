@@ -36,15 +36,6 @@ CLASS zcl_abapgit_objects_generic DEFINITION
         zcx_abapgit_exception .
   PROTECTED SECTION.
 
-    TYPES:
-      ty_numc3 TYPE n LENGTH 3,
-      BEGIN OF ty_s_objkey,
-        num   TYPE ty_numc3,
-        value TYPE c LENGTH 128,
-      END OF ty_s_objkey .
-    TYPES:
-      ty_t_objkey TYPE SORTED TABLE OF ty_s_objkey WITH UNIQUE KEY num .
-
     DATA ms_object_header TYPE objh .
     DATA:
       mt_object_table TYPE STANDARD TABLE OF objsl WITH DEFAULT KEY .
@@ -67,13 +58,6 @@ CLASS zcl_abapgit_objects_generic DEFINITION
         !iv_package TYPE devclass
       RAISING
         zcx_abapgit_exception .
-    METHODS distribute_name_to_components
-      IMPORTING
-        !it_key_component TYPE ddfields
-      CHANGING
-        !ct_objkey        TYPE ty_t_objkey
-        !cs_objkey        TYPE ty_s_objkey
-        !cv_non_value_pos TYPE ty_numc3.
     METHODS get_key_fields
       IMPORTING
         !iv_table      TYPE objsl-tobj_name
@@ -98,13 +82,6 @@ CLASS zcl_abapgit_objects_generic DEFINITION
         !io_xml TYPE REF TO zif_abapgit_xml_output
       RAISING
         zcx_abapgit_exception .
-    METHODS split_value_to_keys
-      IMPORTING
-        !it_key_component TYPE ddfields
-      CHANGING
-        !ct_objkey        TYPE ty_t_objkey
-        !cs_objkey        TYPE ty_s_objkey
-        !cv_non_value_pos TYPE ty_numc3.
     METHODS validate
       IMPORTING
         !io_xml TYPE REF TO zif_abapgit_xml_input
@@ -276,7 +253,8 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
   METHOD delete.
 
     DATA: lv_where   TYPE string,
-          lv_primary TYPE objsl-tobj_name.
+          lv_primary TYPE objsl-tobj_name,
+          lv_table   TYPE string.
 
     FIELD-SYMBOLS <ls_table> LIKE LINE OF mt_object_table.
 
@@ -284,10 +262,18 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
     lv_primary = get_primary_table( ).
 
     LOOP AT mt_object_table ASSIGNING <ls_table>.
+      " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+      TRY.
+          lv_table = cl_abap_dyn_prg=>check_table_name_str(
+            val      = <ls_table>-tobj_name
+            packages = '' ).
+        CATCH cx_abap_not_a_table cx_abap_not_in_package.
+          zcx_abapgit_exception=>raise( |Invalid database table { <ls_table>-tobj_name }| ).
+      ENDTRY.
       lv_where = get_where_clause( <ls_table>-tobj_name ).
       ASSERT NOT lv_where IS INITIAL.
 
-      DELETE FROM (<ls_table>-tobj_name) WHERE (lv_where).
+      DELETE FROM (lv_table) WHERE (lv_where).
 
       IF <ls_table>-tobj_name = lv_primary.
         ASSERT sy-dbcnt <= 1. "Just to be on the very safe side
@@ -321,13 +307,23 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
   METHOD deserialize_data.
 
-    DATA: lr_ref TYPE REF TO data.
+    DATA: lr_ref TYPE REF TO data,
+          lv_table TYPE string.
 
     FIELD-SYMBOLS: <lt_data>  TYPE STANDARD TABLE,
                    <ls_table> LIKE LINE OF mt_object_table.
 
 
     LOOP AT mt_object_table ASSIGNING <ls_table>.
+
+      " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+      TRY.
+          lv_table = cl_abap_dyn_prg=>check_table_name_str(
+            val      = <ls_table>-tobj_name
+            packages = '' ).
+        CATCH cx_abap_not_a_table cx_abap_not_in_package.
+          zcx_abapgit_exception=>raise( |Invalid database table { <ls_table>-tobj_name }| ).
+      ENDTRY.
 
       CREATE DATA lr_ref TYPE STANDARD TABLE OF (<ls_table>-tobj_name).
       ASSIGN lr_ref->* TO <lt_data>.
@@ -344,7 +340,7 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
         CHANGING
           ct_data    = <lt_data> ).
 
-      INSERT (<ls_table>-tobj_name) FROM TABLE <lt_data>.
+      INSERT (lv_table) FROM TABLE <lt_data>.
       IF sy-subrc <> 0.
         zcx_abapgit_exception=>raise( |Error inserting data, { <ls_table>-tobj_name }| ).
       ENDIF.
@@ -354,82 +350,31 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD distribute_name_to_components.
-
-    DATA: lt_key_component_uncovered  LIKE it_key_component,
-          ls_key_component_uncovered  LIKE LINE OF lt_key_component_uncovered,
-          ls_objkey_sub               LIKE cs_objkey,
-          lv_objkey_sub_pos           TYPE i,
-          lv_remaining_length         TYPE i,
-          lv_count_components_covered LIKE ls_objkey_sub-num.
-
-    DATA lv_len LIKE ls_key_component_uncovered-leng.
-
-
-    lt_key_component_uncovered = it_key_component.
-    ls_objkey_sub-num = cs_objkey-num.
-    lv_objkey_sub_pos = 0.
-
-*    we want to fill the attribute values which are not covered by explicit key components yet
-    lv_count_components_covered = ls_objkey_sub-num - 1.
-    DO lv_count_components_covered TIMES.
-      DELETE lt_key_component_uncovered INDEX 1.
-    ENDDO.
-
-    LOOP AT lt_key_component_uncovered INTO ls_key_component_uncovered.
-      CLEAR ls_objkey_sub-value.
-
-*      Some datatype used in the key might exceed the total remaining characters length (e. g. SICF)
-      TRY.
-          lv_remaining_length = strlen( |{ substring( val = cs_objkey-value
-                                                      off = lv_objkey_sub_pos ) }| ).
-        CATCH cx_sy_range_out_of_bounds.
-          lv_remaining_length = 0.
-          RETURN. ">>>>>>>>>>>>>>>>>>>>>>>>>>>
-      ENDTRY.
-      IF ls_key_component_uncovered-leng <= lv_remaining_length.
-        lv_len = ls_key_component_uncovered-leng.
-      ELSE.
-        lv_len = lv_remaining_length.
-      ENDIF.
-
-      ls_objkey_sub-value = |{ substring( val = cs_objkey-value
-                                          off = lv_objkey_sub_pos
-                                          len = lv_len ) }|.
-      ls_objkey_sub-num = cv_non_value_pos.
-
-      INSERT ls_objkey_sub INTO TABLE ct_objkey.
-
-      lv_objkey_sub_pos = lv_objkey_sub_pos + ls_key_component_uncovered-leng.
-      cv_non_value_pos = cv_non_value_pos + 1.
-      CLEAR ls_objkey_sub.
-
-      IF lv_objkey_sub_pos = strlen( cs_objkey-value ).
-        cs_objkey-num = cv_non_value_pos.
-        EXIT. "end splitting - all characters captured
-      ENDIF.
-    ENDLOOP.
-
-  ENDMETHOD.
-
-
   METHOD exists.
 
     DATA: lv_where_clause TYPE string,
           lv_primary      TYPE objsl-tobj_name,
+          lv_table        TYPE string,
           lr_table_line   TYPE REF TO data.
 
     FIELD-SYMBOLS: <lg_table_line> TYPE any.
 
-
     lv_primary = get_primary_table( ).
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+    TRY.
+        lv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = lv_primary
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { lv_primary }| ).
+    ENDTRY.
 
     lv_where_clause = get_where_clause( lv_primary ).
 
     CREATE DATA lr_table_line TYPE (lv_primary).
     ASSIGN lr_table_line->* TO <lg_table_line>.
 
-    SELECT SINGLE * FROM (lv_primary) INTO <lg_table_line> WHERE (lv_where_clause).
+    SELECT SINGLE * FROM (lv_table) INTO <lg_table_line> WHERE (lv_where_clause).
     rv_bool = boolc( sy-dbcnt > 0 ).
 
   ENDMETHOD.
@@ -488,20 +433,23 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     DATA: lv_objkey_pos      TYPE i,
           lv_next_objkey_pos TYPE i,
-          lv_value_pos       TYPE i,
           lv_objkey_length   TYPE i,
-          lt_objkey          TYPE ty_t_objkey,
-          ls_objkey          LIKE LINE OF lt_objkey,
-          lv_non_value_pos   TYPE ty_numc3,
-          lt_key_fields      TYPE ddfields.
-
-    DATA: lv_is_asterix      TYPE abap_bool,
+          lv_objnamelen      TYPE i,
+          lv_flat_key        TYPE c LENGTH 256,
+          lv_flat_len        TYPE i,
+          lv_has_wildcard    TYPE abap_bool,
+          lv_offset          TYPE i,
+          lv_field_len       TYPE i,
+          lv_rem_len         TYPE i,
+          lv_field_val       TYPE c LENGTH 257,
+          lt_key_fields      TYPE ddfields,
           lv_where_statement TYPE string,
-          lv_key_pos         TYPE i,
-          lv_value128        TYPE string.
+          lv_like_pattern    TYPE string,
+          lv_value128        TYPE string,
+          lv_condition       TYPE string,
+          lv_operator        TYPE string.
 
     FIELD-SYMBOLS <ls_object_table> LIKE LINE OF mt_object_table.
-
     FIELD-SYMBOLS <ls_table_field> LIKE LINE OF lt_key_fields.
 
 
@@ -510,118 +458,105 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     lt_key_fields = get_key_fields( iv_tobj_name ).
 
-*   analyze the object key and compose the key (table)
-    CLEAR lt_objkey.
-    CLEAR ls_objkey.
-    lv_objkey_pos = 0.
-    lv_non_value_pos = 1.
-    lv_value_pos = 0.
-    lv_objkey_length = strlen( <ls_object_table>-tobjkey ).
-
-    WHILE lv_objkey_pos <= lv_objkey_length.
-      ls_objkey-num = lv_non_value_pos.
-*     command
-      IF <ls_object_table>-tobjkey+lv_objkey_pos(1) = '/'.
-        IF NOT ls_objkey-value IS INITIAL.
-*        We reached the end of a key-definition.
-*        this key part may address multiple fields.
-*        E. g. six characters may address one boolean field and a five-digit version field.
-*        Thus, we need to analyze the remaining key components which have not been covered yet.
-          split_value_to_keys(
-            EXPORTING
-              it_key_component = lt_key_fields
-            CHANGING
-              ct_objkey        = lt_objkey
-              cs_objkey        = ls_objkey
-              cv_non_value_pos = lv_non_value_pos ).
-        ENDIF.
-        lv_next_objkey_pos = lv_objkey_pos + 1.
-*       '*' means all further key values
-        IF <ls_object_table>-tobjkey+lv_next_objkey_pos(1) = '*'.
-          ls_objkey-value = '*'.
-          INSERT ls_objkey INTO TABLE lt_objkey.
-          CLEAR ls_objkey.
-          lv_non_value_pos = lv_non_value_pos + 1.
-          lv_objkey_pos = lv_objkey_pos + 1.
-*       object name
-        ELSEIF <ls_object_table>-tobjkey+lv_next_objkey_pos(1) = '&'.
-          ls_objkey-value = ms_item-obj_name.
-*    The object name might comprise multiple key components (e. g. WDCC)
-*    This string needs to be split
-          distribute_name_to_components(
-            EXPORTING
-              it_key_component = lt_key_fields
-            CHANGING
-              ct_objkey        = lt_objkey
-              cs_objkey        = ls_objkey
-              cv_non_value_pos = lv_non_value_pos ).
-          CLEAR ls_objkey.
-          lv_objkey_pos = lv_objkey_pos + 1.
-*       language
-        ELSEIF <ls_object_table>-tobjkey+lv_next_objkey_pos(1) = 'L'.
-          ls_objkey-value = mv_language.
-          INSERT ls_objkey INTO TABLE lt_objkey.
-          CLEAR ls_objkey.
-          lv_non_value_pos = lv_non_value_pos + 1.
-          lv_objkey_pos = lv_objkey_pos + 1.
-*       Client
-        ELSEIF <ls_object_table>-tobjkey+lv_next_objkey_pos(1) = 'C'.
-          ls_objkey-value = sy-mandt.
-          INSERT ls_objkey INTO TABLE lt_objkey.
-          CLEAR ls_objkey.
-          lv_non_value_pos = lv_non_value_pos + 1.
-          lv_objkey_pos = lv_objkey_pos + 1.
-        ENDIF.
-        lv_value_pos = 0.
-*     value
-      ELSE.
-        ls_objkey-value+lv_value_pos(1) = <ls_object_table>-tobjkey+lv_objkey_pos(1).
-        lv_value_pos = lv_value_pos + 1.
-      ENDIF.
-
-      lv_objkey_pos = lv_objkey_pos + 1.
-    ENDWHILE.
-
-*    Similarly to that, fixed values might be supplied in the object key which actually make up key components
-    IF NOT ls_objkey-value IS INITIAL.
-      split_value_to_keys(
-        EXPORTING
-          it_key_component = lt_key_fields
-        CHANGING
-          ct_objkey        = lt_objkey
-          cs_objkey        = ls_objkey
-          cv_non_value_pos = lv_non_value_pos ).
+*   Expand OBJSL key mask (TOBJKEY) into a flat key buffer using OBJH-OBJNAMELEN
+*   (e.g. 'WS/&9999/*' -> 'WS<8-char obj_name>9999' + wildcard)
+    lv_objnamelen = ms_object_header-objnamelen.
+    IF lv_objnamelen <= 0 OR strlen( ms_item-obj_name ) > lv_objnamelen.
+      lv_objnamelen = strlen( ms_item-obj_name ).
     ENDIF.
 
-*   compose the where clause
-    lv_is_asterix = abap_false.
-    lv_key_pos = 1.
+    lv_objkey_pos = 0.
+    lv_flat_len = 0.
+    lv_has_wildcard = abap_false.
+    lv_objkey_length = strlen( <ls_object_table>-tobjkey ).
+
+    WHILE lv_objkey_pos < lv_objkey_length.
+      IF <ls_object_table>-tobjkey+lv_objkey_pos(1) = '/' AND lv_objkey_pos + 1 < lv_objkey_length.
+        lv_next_objkey_pos = lv_objkey_pos + 1.
+        CASE <ls_object_table>-tobjkey+lv_next_objkey_pos(1).
+          WHEN '*'.
+            lv_has_wildcard = abap_true.
+            EXIT.
+          WHEN '&'.
+            IF lv_objnamelen > 0.
+              lv_flat_key+lv_flat_len(lv_objnamelen) = ms_item-obj_name.
+              lv_flat_len = lv_flat_len + lv_objnamelen.
+            ENDIF.
+            lv_objkey_pos = lv_objkey_pos + 2.
+          WHEN 'L'.
+            lv_flat_key+lv_flat_len(1) = mv_language.
+            lv_flat_len = lv_flat_len + 1.
+            lv_objkey_pos = lv_objkey_pos + 2.
+          WHEN 'C'.
+            lv_flat_key+lv_flat_len(3) = sy-mandt.
+            lv_flat_len = lv_flat_len + 3.
+            lv_objkey_pos = lv_objkey_pos + 2.
+          WHEN OTHERS.
+            lv_flat_key+lv_flat_len(1) = <ls_object_table>-tobjkey+lv_objkey_pos(1).
+            lv_flat_len = lv_flat_len + 1.
+            lv_objkey_pos = lv_objkey_pos + 1.
+        ENDCASE.
+      ELSE.
+        lv_flat_key+lv_flat_len(1) = <ls_object_table>-tobjkey+lv_objkey_pos(1).
+        lv_flat_len = lv_flat_len + 1.
+        lv_objkey_pos = lv_objkey_pos + 1.
+      ENDIF.
+    ENDWHILE.
+
+*   Slice the flat key buffer across key fields to compose the WHERE clause
+    lv_offset = 0.
 
     LOOP AT lt_key_fields ASSIGNING <ls_table_field>.
-      READ TABLE lt_objkey INTO ls_objkey
-        WITH TABLE KEY num = lv_key_pos.
-      IF sy-subrc <> 0 OR <ls_table_field>-fieldname = 'LANGU'.
-        CLEAR ls_objkey.
-        lv_key_pos = lv_key_pos + 1.
+      IF lv_offset >= lv_flat_len.
+        EXIT.
+      ENDIF.
+
+      lv_field_len = <ls_table_field>-leng.
+      CLEAR lv_field_val.
+      lv_operator = '='.
+
+      IF lv_offset + lv_field_len <= lv_flat_len.
+        lv_field_val = lv_flat_key+lv_offset(lv_field_len).
+        lv_offset = lv_offset + lv_field_len.
+      ELSE.
+        lv_rem_len = lv_flat_len - lv_offset.
+        lv_field_val = lv_flat_key+lv_offset(lv_rem_len).
+        lv_offset = lv_flat_len.
+        IF lv_has_wildcard = abap_true.
+          lv_operator = 'LIKE'.
+        ENDIF.
+      ENDIF.
+
+      IF <ls_table_field>-fieldname = 'LANGU'.
         CONTINUE.
       ENDIF.
-      IF ls_objkey-value = '*'.
-        lv_is_asterix = abap_true.
+
+      IF lv_operator = 'LIKE'.
+*       Preserve exact lv_rem_len characters (including trailing spaces) and escape SQL LIKE wildcards
+        lv_field_val+lv_rem_len(1) = '.'.
+        lv_like_pattern = lv_field_val.
+        lv_like_pattern = substring(
+          val = lv_like_pattern
+          len = strlen( lv_like_pattern ) - 1 ).
+        REPLACE ALL OCCURRENCES OF '#' IN lv_like_pattern WITH '##'.
+        REPLACE ALL OCCURRENCES OF '%' IN lv_like_pattern WITH '#%'.
+        REPLACE ALL OCCURRENCES OF '_' IN lv_like_pattern WITH '#_'.
+        CONCATENATE lv_like_pattern '%' INTO lv_like_pattern.
+        lv_value128 = cl_abap_dyn_prg=>quote( lv_like_pattern ).
+        lv_condition = |{ <ls_table_field>-fieldname } LIKE { lv_value128 } ESCAPE '#'|.
+      ELSE.
+        lv_value128 = cl_abap_dyn_prg=>quote( lv_field_val ).
+        lv_condition = |{ <ls_table_field>-fieldname } = { lv_value128 }|.
       ENDIF.
-      IF lv_is_asterix = abap_true.
-        CONTINUE.
+
+      IF lv_where_statement IS INITIAL.
+        lv_where_statement = lv_condition.
+      ELSE.
+        lv_where_statement = |{ lv_where_statement } AND { lv_condition }|.
       ENDIF.
-      IF NOT lv_where_statement IS INITIAL.
-        CONCATENATE lv_where_statement 'AND' INTO lv_where_statement
-          SEPARATED BY space.
-      ENDIF.
-      lv_value128 = cl_abap_dyn_prg=>quote( ls_objkey-value ).
-      CONCATENATE lv_where_statement <ls_table_field>-fieldname '='
-        lv_value128 INTO lv_where_statement SEPARATED BY space.
-      lv_key_pos = lv_key_pos + 1.
     ENDLOOP.
 
-    rv_where = condense( lv_where_statement ).
+    rv_where = lv_where_statement.
 
   ENDMETHOD.
 
@@ -638,7 +573,8 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
   METHOD serialize_data.
 
     DATA: lr_ref   TYPE REF TO data,
-          lv_where TYPE string.
+          lv_where TYPE string,
+          lv_table TYPE string.
 
     FIELD-SYMBOLS: <lt_data>         TYPE STANDARD TABLE,
                    <ls_object_table> LIKE LINE OF mt_object_table.
@@ -646,12 +582,21 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
 
     LOOP AT mt_object_table ASSIGNING <ls_object_table>.
 
+      " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+      TRY.
+          lv_table = cl_abap_dyn_prg=>check_table_name_str(
+            val      = <ls_object_table>-tobj_name
+            packages = '' ).
+        CATCH cx_abap_not_a_table cx_abap_not_in_package.
+          zcx_abapgit_exception=>raise( |Invalid database table { <ls_object_table>-tobj_name }| ).
+      ENDTRY.
+
       CREATE DATA lr_ref TYPE STANDARD TABLE OF (<ls_object_table>-tobj_name).
       ASSIGN lr_ref->* TO <lt_data>.
 
       lv_where = get_where_clause( <ls_object_table>-tobj_name ).
 
-      SELECT * FROM (<ls_object_table>-tobj_name)
+      SELECT * FROM (lv_table)
         INTO TABLE <lt_data>
         WHERE (lv_where)
         ORDER BY PRIMARY KEY.
@@ -668,54 +613,24 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD split_value_to_keys.
-
-    DATA: lt_key_component_uncovered LIKE it_key_component,
-          ls_dummy                   LIKE LINE OF ct_objkey,
-          ls_key_component_uncovered LIKE LINE OF lt_key_component_uncovered,
-          ls_objkey_sub              LIKE cs_objkey,
-          lv_objkey_sub_pos          TYPE i.
-
-
-    lt_key_component_uncovered = it_key_component.
-
-*    we want to fill the attribute values which are not covered by explicit key components yet
-    LOOP AT ct_objkey INTO ls_dummy.
-      DELETE lt_key_component_uncovered INDEX 1.
-    ENDLOOP.
-
-    ls_objkey_sub-num = cs_objkey-num.
-    lv_objkey_sub_pos = 0.
-    LOOP AT lt_key_component_uncovered INTO ls_key_component_uncovered.
-      CLEAR ls_objkey_sub-value.
-      ls_objkey_sub-value = cs_objkey-value+lv_objkey_sub_pos(ls_key_component_uncovered-leng).
-      ls_objkey_sub-num = cv_non_value_pos.
-
-      INSERT ls_objkey_sub INTO TABLE ct_objkey.
-
-      lv_objkey_sub_pos = lv_objkey_sub_pos + ls_key_component_uncovered-leng.
-      cv_non_value_pos = cv_non_value_pos + 1.
-      CLEAR ls_objkey_sub.
-
-      IF lv_objkey_sub_pos = strlen( cs_objkey-value ).
-        cs_objkey-num = cv_non_value_pos.
-        EXIT. "end splitting - all characters captured
-      ENDIF.
-    ENDLOOP.
-
-  ENDMETHOD.
-
-
   METHOD validate.
 
     DATA: lv_where   TYPE string,
           lv_primary TYPE objsl-tobj_name,
+          lv_table   TYPE string,
           lr_ref     TYPE REF TO data.
 
     FIELD-SYMBOLS: <lt_data> TYPE STANDARD TABLE.
 
-
     lv_primary = get_primary_table( ).
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+    TRY.
+        lv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = lv_primary
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { lv_primary }| ).
+    ENDTRY.
 
     CREATE DATA lr_ref TYPE STANDARD TABLE OF (lv_primary).
     ASSIGN lr_ref->* TO <lt_data>.
@@ -735,7 +650,7 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
     lv_where = get_where_clause( lv_primary ).
 
 *  validate that max one local instance was affected by the import
-    SELECT COUNT(*) FROM (lv_primary) WHERE (lv_where).
+    SELECT COUNT(*) FROM (lv_table) WHERE (lv_where).
     IF sy-dbcnt > 1.
       zcx_abapgit_exception=>raise( |More than one instance exists locally in primary table { lv_primary }| ).
     ENDIF.

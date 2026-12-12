@@ -104,7 +104,7 @@ CLASS zcl_abapgit_json_handler IMPLEMENTATION.
     CLEAR ev_data.
 
     lo_ajson = zcl_abapgit_ajson=>parse( iv_content
-      )->map( zcl_abapgit_ajson_mapping=>create_to_snake_case( ) ).
+      )->map( zcl_abapgit_ajson_mapper_lib=>create_to_snake_case( ) ).
 
     map2abap_original_language( CHANGING co_ajson = lo_ajson ).
     set_defaults( EXPORTING it_defaults = iv_defaults
@@ -242,7 +242,7 @@ CLASS zcl_abapgit_json_handler IMPLEMENTATION.
     lo_ajson = zcl_abapgit_ajson=>new( iv_keep_item_order = abap_true
       )->set( iv_path = '/'
               iv_val  = iv_data
-      )->map( zcl_abapgit_ajson_mapping=>create_to_camel_case( ) ).
+      )->map( zcl_abapgit_ajson_mapper_lib=>create_to_camel_case( ) ).
 
     map2json_original_language( CHANGING co_ajson = lo_ajson ).
     map2json_abap_language_version( CHANGING co_ajson = lo_ajson ).

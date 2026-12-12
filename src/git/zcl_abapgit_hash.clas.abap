@@ -70,8 +70,11 @@ CLASS zcl_abapgit_hash IMPLEMENTATION.
 
   METHOD adler32.
 
-    CONSTANTS: lc_adler TYPE i VALUE 65521,
-               lc_max_b TYPE i VALUE 1800000000.
+    " Largest safe block for signed TYPE i after both sums have been reduced would be 3854
+    " but we align with chunk size.
+    CONSTANTS lc_block_size TYPE i VALUE 3840.
+    CONSTANTS lc_chunk_size TYPE i VALUE 16.
+    CONSTANTS lc_adler TYPE i VALUE 65521.
 
     DATA: lv_index TYPE i,
           lv_a     TYPE i VALUE 1,
@@ -80,26 +83,64 @@ CLASS zcl_abapgit_hash IMPLEMENTATION.
           lv_ca    TYPE c LENGTH 4,
           lv_cb    TYPE c LENGTH 4,
           lv_char8 TYPE c LENGTH 8.
+    DATA lv_chunk     TYPE x LENGTH 16.
+    DATA lv_remaining TYPE i.
+    DATA lv_count     TYPE i.
 
-
-    DO xstrlen( iv_xstring ) TIMES.
-      lv_index = sy-index - 1.
-
-      lv_a = lv_a + iv_xstring+lv_index(1).
-      lv_b = lv_b + lv_a.
-
-* delay the MOD operation until the integer might overflow
-* articles describe 5552 additions are allowed, but this assumes unsigned integers
-* instead of allowing a fixed number of additions before running MOD, then
-* just compare value of lv_b, this is 1 operation less than comparing and adding
-      IF lv_b > lc_max_b.
-        lv_a = lv_a MOD lc_adler.
-        lv_b = lv_b MOD lc_adler.
+    lv_remaining = xstrlen( iv_xstring ).
+    WHILE lv_remaining > 0.
+      lv_count = lv_remaining.
+      IF lv_count > lc_block_size.
+        lv_count = lc_block_size.
       ENDIF.
-    ENDDO.
 
-    lv_a = lv_a MOD lc_adler.
-    lv_b = lv_b MOD lc_adler.
+      DO lv_count DIV lc_chunk_size TIMES.
+        lv_chunk = iv_xstring+lv_index(lc_chunk_size).
+        lv_a = lv_a + lv_chunk+0(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+1(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+2(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+3(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+4(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+5(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+6(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+7(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+8(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+9(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+10(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+11(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+12(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+13(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+14(1).
+        lv_b = lv_b + lv_a.
+        lv_a = lv_a + lv_chunk+15(1).
+        lv_b = lv_b + lv_a.
+        lv_index = lv_index + lc_chunk_size.
+      ENDDO.
+
+      DO lv_count MOD lc_chunk_size TIMES.
+        lv_a = lv_a + iv_xstring+lv_index(1).
+        lv_b = lv_b + lv_a.
+        lv_index = lv_index + 1.
+      ENDDO.
+
+      lv_a = lv_a MOD lc_adler.
+      lv_b = lv_b MOD lc_adler.
+      lv_remaining = lv_remaining - lv_count.
+    ENDWHILE.
 
     lv_x = lv_a.
     lv_ca = lv_x.
@@ -158,11 +199,11 @@ CLASS zcl_abapgit_hash IMPLEMENTATION.
           lx_error TYPE REF TO cx_abap_message_digest.
     TRY.
         cl_abap_hmac=>calculate_hmac_for_raw(
-      EXPORTING
-        if_key        = lv_key
-        if_data       = iv_data
-      IMPORTING
-        ef_hmacstring = lv_hash ).
+          EXPORTING
+            if_key        = lv_key
+            if_data       = iv_data
+          IMPORTING
+            ef_hmacstring = lv_hash ).
       CATCH cx_abap_message_digest INTO lx_error.
         zcx_abapgit_exception=>raise_with_text( lx_error ).
     ENDTRY.
@@ -180,11 +221,11 @@ CLASS zcl_abapgit_hash IMPLEMENTATION.
           lx_error TYPE REF TO cx_abap_message_digest.
     TRY.
         cl_abap_hmac=>calculate_hmac_for_char(
-      EXPORTING
-        if_key        = lv_key
-        if_data       = iv_data
-      IMPORTING
-        ef_hmacstring = lv_hash ).
+          EXPORTING
+            if_key        = lv_key
+            if_data       = iv_data
+          IMPORTING
+            ef_hmacstring = lv_hash ).
       CATCH cx_abap_message_digest INTO lx_error.
         zcx_abapgit_exception=>raise_with_text( lx_error ).
     ENDTRY.

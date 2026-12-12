@@ -1,9 +1,11 @@
 INTERFACE zif_abapgit_ajson
   PUBLIC.
 
-  CONSTANTS version TYPE string VALUE 'v1.1.13'. "#EC NOTEXT
+  CONSTANTS version TYPE string VALUE 'v1.2.0'. "#EC NOTEXT
   CONSTANTS origin TYPE string VALUE 'https://github.com/sbcgua/ajson'. "#EC NOTEXT
   CONSTANTS license TYPE string VALUE 'MIT'. "#EC NOTEXT
+
+  " TYPES
 
   TYPES:
     BEGIN OF ty_opts,
@@ -33,7 +35,7 @@ INTERFACE zif_abapgit_ajson
       zcx_abapgit_ajson_error.
   METHODS map
     IMPORTING
-      ii_mapper      TYPE REF TO zif_abapgit_ajson_mapping
+      ii_mapper      TYPE REF TO zif_abapgit_ajson_mapper
     RETURNING
       VALUE(ri_json) TYPE REF TO zif_abapgit_ajson
     RAISING

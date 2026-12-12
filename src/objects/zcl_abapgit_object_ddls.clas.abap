@@ -89,7 +89,7 @@ CLASS zcl_abapgit_object_ddls IMPLEMENTATION.
 
     ASSIGN COMPONENT 'ABAP_LANGUAGE_VERSION' OF STRUCTURE cg_data TO <lg_abap_language_version>.
     IF sy-subrc = 0.
-      <lg_abap_language_version> = get_abap_language_version( ).
+      <lg_abap_language_version> = get_abap_language_version( cg_data ).
     ENDIF.
 
   ENDMETHOD.
@@ -440,16 +440,14 @@ CLASS zcl_abapgit_object_ddls IMPLEMENTATION.
 
   METHOD zif_abapgit_object~exists.
 
-    DATA: lv_state TYPE objstate.
+    DATA lv_ddlname TYPE c LENGTH 40.
 
     TRY.
-        CALL METHOD mo_ddl_handler->('IF_DD_DDL_HANDLER~READ')
-          EXPORTING
-            name      = ms_item-obj_name
-          IMPORTING
-            got_state = lv_state.
-        rv_bool = boolc( NOT lv_state IS INITIAL ).
-      CATCH cx_root.
+        SELECT SINGLE ddlname FROM ('DDDDLSRC') INTO lv_ddlname
+          WHERE ddlname = ms_item-obj_name
+            AND as4local IN ('A', 'N').
+        rv_bool = boolc( sy-subrc = 0 ).
+      CATCH cx_sy_dynamic_osql_semantics.
         rv_bool = abap_false.
     ENDTRY.
 
