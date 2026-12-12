@@ -60,6 +60,12 @@ CLASS zcl_abapgit_services_git DEFINITION
       RAISING
         zcx_abapgit_exception.
 
+    CLASS-METHODS validate_commit
+      IMPORTING
+        !is_commit TYPE zif_abapgit_services_git=>ty_commit_fields
+      RAISING
+        zcx_abapgit_exception.
+
   PROTECTED SECTION.
   PRIVATE SECTION.
 
@@ -91,15 +97,7 @@ CLASS zcl_abapgit_services_git IMPLEMENTATION.
                                         iv_email = is_commit-committer_email ).
     ENDIF.
 
-    IF is_commit-committer_name IS INITIAL.
-      zcx_abapgit_exception=>raise( 'Commit: Committer name empty' ).
-    ELSEIF is_commit-committer_email IS INITIAL.
-      zcx_abapgit_exception=>raise( 'Commit: Committer email empty' ).
-    ELSEIF is_commit-author_email IS NOT INITIAL AND is_commit-author_name IS INITIAL.
-      zcx_abapgit_exception=>raise( 'Commit: Author name empty' ). " Opposite should be OK ?
-    ELSEIF is_commit-comment IS INITIAL.
-      zcx_abapgit_exception=>raise( 'Commit: empty comment' ).
-    ENDIF.
+    validate_commit( is_commit ).
 
     ls_comment-committer-name  = is_commit-committer_name.
     ls_comment-committer-email = is_commit-committer_email.
@@ -264,11 +262,9 @@ CLASS zcl_abapgit_services_git IMPLEMENTATION.
     li_user_record   = zcl_abapgit_env_factory=>get_user_record( ).
     lv_repo_url      = ii_repo_online->get_url( ).
 
-    IF lv_repo_url IS NOT INITIAL.
-      cs_commit-committer_name  = li_user_settings->get_repo_git_user_name( lv_repo_url ).
-      cs_commit-committer_email = li_user_settings->get_repo_git_user_email( lv_repo_url ).
+    IF cs_commit-committer_name IS INITIAL AND lv_repo_url IS NOT INITIAL.
+      cs_commit-committer_name = li_user_settings->get_repo_git_user_name( lv_repo_url ).
     ENDIF.
-
     IF cs_commit-committer_name IS INITIAL.
       cs_commit-committer_name = li_user_settings->get_default_git_user_name( ).
     ENDIF.
@@ -276,6 +272,9 @@ CLASS zcl_abapgit_services_git IMPLEMENTATION.
       cs_commit-committer_name = li_user_record->get_name( sy-uname ).
     ENDIF.
 
+    IF cs_commit-committer_email IS INITIAL AND lv_repo_url IS NOT INITIAL.
+      cs_commit-committer_email = li_user_settings->get_repo_git_user_email( lv_repo_url ).
+    ENDIF.
     IF cs_commit-committer_email IS INITIAL.
       cs_commit-committer_email = li_user_settings->get_default_git_user_email( ).
     ENDIF.
@@ -352,6 +351,21 @@ CLASS zcl_abapgit_services_git IMPLEMENTATION.
     lv_text = |Tag switched to { is_tag-display_name } |.
 
     MESSAGE lv_text TYPE 'S'.
+
+  ENDMETHOD.
+
+
+  METHOD validate_commit.
+
+    IF is_commit-committer_name IS INITIAL.
+      zcx_abapgit_exception=>raise( 'Commit: Committer name empty' ).
+    ELSEIF is_commit-committer_email IS INITIAL.
+      zcx_abapgit_exception=>raise( 'Commit: Committer email empty' ).
+    ELSEIF is_commit-author_email IS NOT INITIAL AND is_commit-author_name IS INITIAL.
+      zcx_abapgit_exception=>raise( 'Commit: Author name empty' ). " Opposite should be OK ?
+    ELSEIF is_commit-comment IS INITIAL.
+      zcx_abapgit_exception=>raise( 'Commit: empty comment' ).
+    ENDIF.
 
   ENDMETHOD.
 ENDCLASS.

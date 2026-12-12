@@ -46,6 +46,10 @@ CLASS zcl_abapgit_transport_2_branch IMPLEMENTATION.
       ls_stage_objects   TYPE zif_abapgit_definitions=>ty_stage_files,
       lt_object_statuses TYPE zif_abapgit_definitions=>ty_results_tt.
 
+    ls_commit = generate_commit_message(
+      iv_commit_text = is_transport_to_branch-commit_text
+      ii_repo_online = ii_repo_online ).
+
     lv_branch_name = zcl_abapgit_git_branch_utils=>complete_heads_branch_name(
         zcl_abapgit_git_branch_utils=>normalize_branch_name( is_transport_to_branch-branch_name ) ).
 
@@ -62,10 +66,6 @@ CLASS zcl_abapgit_transport_2_branch IMPLEMENTATION.
       io_stage             = lo_stage
       is_stage_objects     = ls_stage_objects
       it_object_statuses   = lt_object_statuses ).
-
-    ls_commit = generate_commit_message(
-      iv_commit_text = is_transport_to_branch-commit_text
-      ii_repo_online = ii_repo_online ).
 
     zcl_abapgit_services_git=>commit(
       is_commit      = ls_commit
@@ -91,6 +91,8 @@ CLASS zcl_abapgit_transport_2_branch IMPLEMENTATION.
     ENDIF.
 
     rs_commit-comment = iv_commit_text.
+
+    zcl_abapgit_services_git=>validate_commit( rs_commit ).
 
   ENDMETHOD.
 
