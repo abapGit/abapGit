@@ -237,7 +237,14 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
 
     FIELD-SYMBOLS <lg_tab> TYPE ANY TABLE.
 
-    lv_table = zcl_abapgit_utils=>check_table_name( iv_name ).
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+    TRY.
+        lv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = iv_name
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { iv_name }| ).
+    ENDTRY.
     rr_data = zcl_abapgit_data_utils=>build_table_itab( lv_table ).
     ASSIGN rr_data->* TO <lg_tab>.
 
@@ -263,6 +270,7 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
       zcx_abapgit_exception=>raise( |Table { iv_name } not found for data deserialization| ).
     ENDIF.
 
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
     TRY.
         lv_table = cl_abap_dyn_prg=>check_table_name_str(
           val      = iv_name

@@ -480,7 +480,14 @@ CLASS zcl_abapgit_gui_page_data IMPLEMENTATION.
       lv_total TYPE i,
       lx_error TYPE REF TO cx_root.
 
-    lv_table = zcl_abapgit_utils=>check_table_name( iv_table_name ).
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+    TRY.
+        lv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = iv_table_name
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { iv_table_name }| ).
+    ENDTRY.
 
     TRY.
         zcl_abapgit_utils=>check_table_display_auth( lv_table ).
