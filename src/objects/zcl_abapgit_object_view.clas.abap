@@ -232,15 +232,11 @@ CLASS zcl_abapgit_object_view IMPLEMENTATION.
   METHOD serialize_texts.
 
     DATA:
-      lv_index           TYPE i,
-      ls_dd25v           TYPE dd25v,
       lt_dd25_texts      TYPE ty_dd25_texts,
       lt_i18n_langs      TYPE TABLE OF langu,
       lt_language_filter TYPE zif_abapgit_environment=>ty_system_language_filter.
 
-    FIELD-SYMBOLS:
-      <lv_lang>      LIKE LINE OF lt_i18n_langs,
-      <ls_dd25_text> LIKE LINE OF lt_dd25_texts.
+    FIELD-SYMBOLS <ls_dd25_text> LIKE LINE OF lt_dd25_texts.
 
     IF mo_i18n_params->ms_params-main_language_only = abap_true.
       RETURN.
@@ -249,40 +245,19 @@ CLASS zcl_abapgit_object_view IMPLEMENTATION.
     " Collect additional languages, skip main lang - it was serialized already
     lt_language_filter = mo_i18n_params->build_language_filter( ).
 
-    SELECT DISTINCT ddlanguage AS langu INTO TABLE lt_i18n_langs
-      FROM dd25v
+    SELECT ddlanguage ddtext
+      FROM dd25t
+      INTO TABLE lt_dd25_texts
       WHERE viewname = ms_item-obj_name
       AND ddlanguage IN lt_language_filter
       AND ddlanguage <> mv_language
-      ORDER BY langu.                                     "#EC CI_SUBRC
+      AND as4local = 'A'
+      AND as4vers = '0000'
+      ORDER BY PRIMARY KEY.                               "#EC CI_SUBRC
 
-    LOOP AT lt_i18n_langs ASSIGNING <lv_lang>.
-      lv_index = sy-tabix.
-      CLEAR: ls_dd25v.
-
-      TRY.
-          read_view(
-            EXPORTING
-              iv_language = <lv_lang>
-            IMPORTING
-              es_dd25v    = ls_dd25v ).
-
-        CATCH zcx_abapgit_exception.
-          CONTINUE.
-      ENDTRY.
-
-      IF ls_dd25v-ddlanguage IS INITIAL.
-        DELETE lt_i18n_langs INDEX lv_index. " Don't save this lang
-        CONTINUE.
-      ENDIF.
-
-      APPEND INITIAL LINE TO lt_dd25_texts ASSIGNING <ls_dd25_text>.
-      MOVE-CORRESPONDING ls_dd25v TO <ls_dd25_text>.
-
+    LOOP AT lt_dd25_texts ASSIGNING <ls_dd25_text>.
+      APPEND <ls_dd25_text>-ddlanguage TO lt_i18n_langs.
     ENDLOOP.
-
-    SORT lt_i18n_langs ASCENDING.
-    SORT lt_dd25_texts BY ddlanguage ASCENDING.
 
     ii_xml->add( iv_name = 'I18N_LANGS'
                  ig_data = lt_i18n_langs ).
