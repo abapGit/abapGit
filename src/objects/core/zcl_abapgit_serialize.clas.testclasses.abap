@@ -663,8 +663,8 @@ CLASS ltcl_determine_max_processes IMPLEMENTATION.
   METHOD when_determine_max_processes.
 
     mv_act_processes = mo_cut->determine_max_processes(
-                           iv_force_sequential = iv_force_sequential
-                           iv_package          = 'ZDUMMY' ).
+      iv_force_sequential = iv_force_sequential
+      iv_package          = 'ZDUMMY' ).
 
   ENDMETHOD.
 
@@ -1356,6 +1356,7 @@ CLASS ltcl_serialize_batch_tasks IMPLEMENTATION.
     DATA: lt_files TYPE zif_abapgit_definitions=>ty_files_item_tt,
           lt_first TYPE zcl_abapgit_serialize=>ty_parallel_objects,
           lt_last  TYPE zcl_abapgit_serialize=>ty_parallel_objects.
+    DATA lv_act TYPE abap_bool.
 
     mo_cut->mv_batch_size = 0.
 
@@ -1371,8 +1372,9 @@ CLASS ltcl_serialize_batch_tasks IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       act = lines( lt_first )
       exp = 15 ).
+    lv_act = boolc( lines( lt_last ) <= 4 ).
     cl_abap_unit_assert=>assert_equals(
-      act = boolc( lines( lt_last ) <= 4 )
+      act = lv_act
       exp = abap_true ).
 
   ENDMETHOD.
