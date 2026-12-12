@@ -33,7 +33,6 @@ CLASS zcl_abapgit_gui_page_addonline DEFINITION
         ignore_subpackages TYPE string VALUE 'ignore_subpackages',
         main_lang_only     TYPE string VALUE 'main_lang_only',
         abap_lang_vers     TYPE string VALUE 'abap_lang_vers',
-        initial_commit     TYPE string VALUE 'initial_commit',
       END OF c_id.
 
     CONSTANTS:
@@ -239,11 +238,7 @@ CLASS zcl_abapgit_gui_page_addonline IMPLEMENTATION.
     )->checkbox(
       iv_name        = c_id-main_lang_only
       iv_label       = 'Serialize Main Language Only'
-      iv_hint        = 'Ignore translations, serialize just main language'
-    )->checkbox(
-      iv_name        = c_id-initial_commit
-      iv_label       = 'Create Initial Commit if Repository is Empty'
-      iv_hint        = 'Push a README.md to the branch (default main) when the remote repository has no branches' ).
+      iv_hint        = 'Ignore translations, serialize just main language' ).
 
     ro_form->radio(
       iv_name        = c_id-abap_lang_vers
@@ -307,14 +302,6 @@ CLASS zcl_abapgit_gui_page_addonline IMPLEMENTATION.
       ENDTRY.
 
       zcl_abapgit_http=>check_connection( lv_url ).
-
-      IF ro_validation_log->get( c_id-url ) IS INITIAL
-          AND io_form_data->get( c_id-initial_commit ) <> abap_true
-          AND zcl_abapgit_services_repo=>is_remote_empty( lv_url ) = abap_true.
-        ro_validation_log->set(
-          iv_key = c_id-initial_commit
-          iv_val = 'Repository is empty. Select this option to create an initial commit' ).
-      ENDIF.
     ENDIF.
 
     IF io_form_data->get( c_id-package ) IS NOT INITIAL.

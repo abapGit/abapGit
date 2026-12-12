@@ -12,13 +12,6 @@ CLASS zcl_abapgit_services_repo DEFINITION
         VALUE(ri_repo_online) TYPE REF TO zif_abapgit_repo_online
       RAISING
         zcx_abapgit_exception .
-    CLASS-METHODS is_remote_empty
-      IMPORTING
-        !iv_url         TYPE string
-      RETURNING
-        VALUE(rv_empty) TYPE abap_bool
-      RAISING
-        zcx_abapgit_exception .
     CLASS-METHODS refresh
       IMPORTING
         !iv_key TYPE zif_abapgit_persistence=>ty_repo-key
@@ -88,10 +81,16 @@ CLASS zcl_abapgit_services_repo DEFINITION
 
     CLASS-METHODS init_empty_remote
       IMPORTING
-        !iv_url            TYPE string
-        !iv_initial_commit TYPE abap_bool
+        !iv_url         TYPE string
       CHANGING
-        !cv_branch_name    TYPE string
+        !cv_branch_name TYPE string
+      RAISING
+        zcx_abapgit_exception .
+    CLASS-METHODS is_remote_empty
+      IMPORTING
+        !iv_url         TYPE string
+      RETURNING
+        VALUE(rv_empty) TYPE abap_bool
       RAISING
         zcx_abapgit_exception .
     CLASS-METHODS get_initial_committer
@@ -428,8 +427,7 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
     lv_branch_name = is_repo_params-branch_name.
     init_empty_remote(
       EXPORTING
-        iv_url            = condense( is_repo_params-url )
-        iv_initial_commit = is_repo_params-initial_commit
+        iv_url         = condense( is_repo_params-url )
       CHANGING
         cv_branch_name = lv_branch_name ).
 
@@ -582,8 +580,6 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
 
     IF is_remote_empty( iv_url ) = abap_false.
       RETURN.
-    ELSEIF iv_initial_commit = abap_false.
-      zcx_abapgit_exception=>raise( 'Repository is empty' ).
     ENDIF.
 
     IF cv_branch_name IS INITIAL.
