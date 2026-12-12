@@ -22,6 +22,7 @@ CLASS zcl_abapgit_gui_page_repo_view DEFINITION
         display_more      TYPE string VALUE 'display_more' ##NO_TEXT,
         go_data           TYPE string VALUE 'go_data',
         go_unit           TYPE string VALUE 'go_unit',
+        add_to_tr         TYPE string VALUE 'add_to_tr',
         add_to_tr_lock    TYPE string VALUE 'add_to_tr_lock',
         add_to_tr_nolock  TYPE string VALUE 'add_to_tr_nolock',
         add_to_tr_cancel  TYPE string VALUE 'add_to_tr_cancel',
@@ -333,7 +334,7 @@ CLASS zcl_abapgit_gui_page_repo_view IMPLEMENTATION.
     IF mv_are_changes_recorded_in_tr = abap_true.
       ro_advanced_dropdown->add(
         iv_txt = 'Add All Objects to Transport'
-        iv_act = |{ zif_abapgit_definitions=>c_action-repo_add_all_obj_to_trans_req }?key={ mv_key }| ).
+        iv_act = c_actions-add_to_tr ).
     ENDIF.
     IF mi_repo->is_offline( ) = abap_true.
       ro_advanced_dropdown->add( iv_txt = 'Export by Transport'
@@ -1208,7 +1209,7 @@ CLASS zcl_abapgit_gui_page_repo_view IMPLEMENTATION.
         rs_handled-page  = zcl_abapgit_gui_page_runit=>create( mi_repo ).
         rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page.
 
-      WHEN zif_abapgit_definitions=>c_action-repo_add_all_obj_to_trans_req.
+      WHEN c_actions-add_to_tr.
         lcl_popup_to_confirm=>create(
           iv_titlebar              = 'Add All Objects to Transport'
           iv_text_question         = 'Shall all objects be locked in the transport request?'
