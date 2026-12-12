@@ -268,6 +268,12 @@ CLASS zcl_abapgit_file_deserialize IMPLEMENTATION.
         WHEN 'SRVB'.
           lt_requires = lt_items.
           DELETE lt_requires WHERE obj_type <> 'SRVD'.
+        WHEN 'PDWS'.
+          lt_requires = lt_items.
+          DELETE lt_requires WHERE obj_type <> 'PDTS'
+            AND obj_type <> 'CLAS'
+            AND obj_type <> 'INTF'
+            AND obj_type <> 'SOBJ'.
       ENDCASE.
 * TODO: END extract to object handler method
 
