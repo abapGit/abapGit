@@ -204,6 +204,11 @@ CLASS lcl_task_definition IMPLEMENTATION.
           lv_element         TYPE swfdname,
           lv_props           TYPE swfdbits64.
 
+    " Values of type-pool SWFCN: swfut_property_11 and swfut_property_32 (TYPE swfdbits32)
+    " widened to 8 bytes, i.e. padded with zeros on the right
+    CONSTANTS: lc_prop_dataref TYPE swfdbits64 VALUE '0020000000000000', "swfcn_p_dataref
+               lc_prop_is_null TYPE swfdbits64 VALUE '0000000100000000'. "swfcn_p_is_null
+
     li_container = mo_taskdef->container.
 
     IF li_container IS NOT BOUND.
@@ -220,7 +225,7 @@ CLASS lcl_task_definition IMPLEMENTATION.
             li_container->element_remove( name = lv_element ).
           ELSE.
             lv_props = li_container->element_get_props( name = lv_element ).
-            IF lv_props O swfcn_p_dataref AND lv_props O swfcn_p_is_null.
+            IF lv_props O lc_prop_dataref AND lv_props O lc_prop_is_null.
               li_container->element_remove( name = lv_element ).
             ENDIF.
           ENDIF.
