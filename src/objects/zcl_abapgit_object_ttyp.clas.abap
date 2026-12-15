@@ -226,7 +226,6 @@ CLASS zcl_abapgit_object_ttyp IMPLEMENTATION.
     DATA: lv_name      TYPE dd40l-typename,
           ls_get_state TYPE dcttypget,
           ls_got_state TYPE dcttypget,
-          lv_withtext  TYPE ddrefstruc-bool,
           lt_dd42v     TYPE dd42v_tab,
           lt_dd43v     TYPE dd43v_tab,
           ls_extra     TYPE ty_extra,
@@ -237,9 +236,6 @@ CLASS zcl_abapgit_object_ttyp IMPLEMENTATION.
     lv_name = ms_item-obj_name.
     ls_get_state-tthd = 'A'.
     ls_get_state-ttkf = 'A'.
-    IF mv_language IS NOT INITIAL.
-      lv_withtext = abap_true.
-    ENDIF.
 
     CALL FUNCTION 'DD_TTYP_GET'
       EXPORTING
@@ -247,7 +243,7 @@ CLASS zcl_abapgit_object_ttyp IMPLEMENTATION.
         get_state     = ls_get_state
         langu         = mv_language
         prid          = lc_no_log
-        withtext      = lv_withtext
+        withtext      = abap_true
       IMPORTING
         dd40v_wa_a    = ls_dd40v
         got_state     = ls_got_state
