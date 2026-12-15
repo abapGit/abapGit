@@ -46,7 +46,9 @@ CLASS zcl_abapgit_object_ttyp IMPLEMENTATION.
           OR is_dd40v-leng IS NOT INITIAL
           OR is_dd40v-decimals IS NOT INITIAL ).
       WHEN 'R'.
+        " Some active entries have an initial reftype, which only the accumulate fills
         rv_needs = boolc( is_dd40v-datatype <> 'REF'
+          OR is_dd40v-reftype IS INITIAL
           OR ( is_dd40v-reftype <> 'B'
             AND ( is_dd40v-leng IS NOT INITIAL OR is_dd40v-decimals IS NOT INITIAL ) ) ).
       WHEN space.
