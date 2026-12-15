@@ -1012,27 +1012,81 @@ CLASS zcl_abapgit_object_fugr IMPLEMENTATION.
 
   METHOD serialize_function_docs.
 
-    FIELD-SYMBOLS <ls_func> LIKE LINE OF it_functions.
+    DATA: lt_dokil      TYPE zif_abapgit_definitions=>ty_dokil_tt,
+          lt_dokil_part TYPE zif_abapgit_definitions=>ty_dokil_tt,
+          lt_func_range TYPE RANGE OF dokil-object,
+          ls_func_range LIKE LINE OF lt_func_range,
+          lv_prog_obj   TYPE dokil-object.
 
-    zcl_abapgit_factory=>get_longtexts( )->serialize(
-      iv_longtext_id = c_longtext_id_prog
-      iv_object_name = iv_prog_name
-      io_i18n_params = mo_i18n_params
-      ii_xml         = ii_xml ).
+    FIELD-SYMBOLS: <ls_func>  LIKE LINE OF it_functions,
+                   <ls_dokil> LIKE LINE OF lt_dokil.
+
+    " RE and FU/FX are read in two SELECTs: combined with OR, non-HANA databases may not use the primary key and scan DOKIL
+    lv_prog_obj = iv_prog_name.
+    SELECT * FROM dokil INTO TABLE lt_dokil
+      WHERE id = c_longtext_id_prog AND object = lv_prog_obj
+      ORDER BY PRIMARY KEY.
+    IF lt_dokil IS NOT INITIAL.
+      zcl_abapgit_factory=>get_longtexts( )->serialize(
+        iv_longtext_id = c_longtext_id_prog
+        iv_object_name = iv_prog_name
+        it_dokil       = lt_dokil
+        io_i18n_params = mo_i18n_params
+        ii_xml         = ii_xml ).
+    ENDIF.
+
+    IF it_functions IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    ls_func_range-sign   = 'I'.
+    ls_func_range-option = 'CP'.
 
     LOOP AT it_functions ASSIGNING <ls_func>.
-      zcl_abapgit_factory=>get_longtexts( )->serialize(
-        iv_longtext_name = |LONGTEXTS_{ <ls_func>-funcname }|
-        iv_longtext_id   = c_longtext_id_func
-        iv_object_name   = <ls_func>-funcname
-        io_i18n_params   = mo_i18n_params
-        ii_xml           = ii_xml ).
-      zcl_abapgit_factory=>get_longtexts( )->serialize(
-        iv_longtext_name = |LONGTEXTS_{ <ls_func>-funcname }___EXC|
-        iv_longtext_id   = c_longtext_id_func_exc
-        iv_object_name   = <ls_func>-funcname
-        io_i18n_params   = mo_i18n_params
-        ii_xml           = ii_xml ).
+      ls_func_range-low    = <ls_func>-funcname.
+      ls_func_range-low+30 = '*'.
+      APPEND ls_func_range TO lt_func_range.
+    ENDLOOP.
+
+    SELECT * FROM dokil INTO TABLE lt_dokil
+      WHERE id IN (c_longtext_id_func, c_longtext_id_func_exc)
+        AND object IN lt_func_range
+      ORDER BY PRIMARY KEY.
+
+    IF lt_dokil IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    LOOP AT it_functions ASSIGNING <ls_func>.
+      CLEAR lt_dokil_part.
+      LOOP AT lt_dokil ASSIGNING <ls_dokil>
+        WHERE id = c_longtext_id_func AND object(30) = <ls_func>-funcname.
+        INSERT <ls_dokil> INTO TABLE lt_dokil_part.
+      ENDLOOP.
+      IF lt_dokil_part IS NOT INITIAL.
+        zcl_abapgit_factory=>get_longtexts( )->serialize(
+          iv_longtext_name = |LONGTEXTS_{ <ls_func>-funcname }|
+          iv_longtext_id   = c_longtext_id_func
+          iv_object_name   = <ls_func>-funcname
+          it_dokil         = lt_dokil_part
+          io_i18n_params   = mo_i18n_params
+          ii_xml           = ii_xml ).
+      ENDIF.
+
+      CLEAR lt_dokil_part.
+      LOOP AT lt_dokil ASSIGNING <ls_dokil>
+        WHERE id = c_longtext_id_func_exc AND object(30) = <ls_func>-funcname.
+        INSERT <ls_dokil> INTO TABLE lt_dokil_part.
+      ENDLOOP.
+      IF lt_dokil_part IS NOT INITIAL.
+        zcl_abapgit_factory=>get_longtexts( )->serialize(
+          iv_longtext_name = |LONGTEXTS_{ <ls_func>-funcname }___EXC|
+          iv_longtext_id   = c_longtext_id_func_exc
+          iv_object_name   = <ls_func>-funcname
+          it_dokil         = lt_dokil_part
+          io_i18n_params   = mo_i18n_params
+          ii_xml           = ii_xml ).
+      ENDIF.
     ENDLOOP.
 
   ENDMETHOD.

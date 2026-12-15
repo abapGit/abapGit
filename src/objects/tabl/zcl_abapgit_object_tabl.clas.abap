@@ -526,12 +526,9 @@ CLASS zcl_abapgit_object_tabl IMPLEMENTATION.
   METHOD serialize_texts.
 
     DATA: lv_name            TYPE ddobjname,
-          lv_index           TYPE i,
-          ls_dd02v           TYPE dd02v,
           lt_language_filter TYPE zif_abapgit_environment=>ty_system_language_filter.
 
-    FIELD-SYMBOLS: <lv_lang>      LIKE LINE OF cs_internal-i18n_langs,
-                   <ls_dd02_text> LIKE LINE OF cs_internal-dd02_texts.
+    FIELD-SYMBOLS <ls_dd02_text> LIKE LINE OF cs_internal-dd02_texts.
 
     IF mo_i18n_params->ms_params-main_language_only = abap_true.
       RETURN.
@@ -542,35 +539,19 @@ CLASS zcl_abapgit_object_tabl IMPLEMENTATION.
     " Collect additional languages, skip main lang - it was serialized already
     lt_language_filter = mo_i18n_params->build_language_filter( ).
 
-    SELECT DISTINCT ddlanguage AS langu INTO TABLE cs_internal-i18n_langs
-      FROM dd02v
+    SELECT ddlanguage ddtext
+      FROM dd02t
+      INTO TABLE cs_internal-dd02_texts
       WHERE tabname = lv_name
       AND ddlanguage IN lt_language_filter
       AND ddlanguage <> mv_language
-      ORDER BY langu.                                     "#EC CI_SUBRC
+      AND as4local = 'A'
+      AND as4vers = '0000'
+      ORDER BY PRIMARY KEY.                               "#EC CI_SUBRC
 
-    LOOP AT cs_internal-i18n_langs ASSIGNING <lv_lang>.
-      lv_index = sy-tabix.
-      CALL FUNCTION 'DDIF_TABL_GET'
-        EXPORTING
-          name          = lv_name
-          langu         = <lv_lang>
-        IMPORTING
-          dd02v_wa      = ls_dd02v
-        EXCEPTIONS
-          illegal_input = 1
-          OTHERS        = 2.
-      IF sy-subrc <> 0 OR ls_dd02v-ddlanguage IS INITIAL.
-        DELETE cs_internal-i18n_langs INDEX lv_index. " Don't save this lang
-        CONTINUE.
-      ENDIF.
-
-      APPEND INITIAL LINE TO cs_internal-dd02_texts ASSIGNING <ls_dd02_text>.
-      MOVE-CORRESPONDING ls_dd02v TO <ls_dd02_text>.
+    LOOP AT cs_internal-dd02_texts ASSIGNING <ls_dd02_text>.
+      APPEND <ls_dd02_text>-ddlanguage TO cs_internal-i18n_langs.
     ENDLOOP.
-
-    SORT cs_internal-i18n_langs ASCENDING.
-    SORT cs_internal-dd02_texts BY ddlanguage ASCENDING.
 
   ENDMETHOD.
 
