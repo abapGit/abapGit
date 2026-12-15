@@ -542,7 +542,11 @@
         "NE"
       ]
     },
-    "prefix_is_current_class": true,
+    "prefix_is_current_class": {
+      "exclude": [
+        "/json/"
+      ]
+    },
     "reduce_string_templates": true,
     "release_idoc": true,
     "remove_descriptions": {
