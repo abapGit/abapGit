@@ -62,6 +62,9 @@ CLASS zcl_abapgit_tadir DEFINITION
         !ct_tadir_nspc TYPE zif_abapgit_definitions=>ty_tadir_tt
       RAISING
         zcx_abapgit_exception .
+    METHODS remove_svim_with_tobj
+      CHANGING
+        !ct_tadir TYPE zif_abapgit_definitions=>ty_tadir_tt.
     METHODS determine_path
       IMPORTING
         !iv_package TYPE tadir-devclass
@@ -265,6 +268,26 @@ CLASS zcl_abapgit_tadir IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD remove_svim_with_tobj.
+
+    " SVIM (view/table maintenance) transports TVDIR and TVIMF, which the maintenance
+    " object (TOBJ) serializes as well. Skip SVIM only if such a TOBJ exists.
+    DATA lv_objectname TYPE tadir-obj_name.
+
+    FIELD-SYMBOLS <ls_tadir> LIKE LINE OF ct_tadir.
+
+    LOOP AT ct_tadir ASSIGNING <ls_tadir> WHERE object = 'SVIM'.
+      SELECT SINGLE objectname FROM objh INTO lv_objectname
+        WHERE objectname = <ls_tadir>-obj_name
+        AND ( objecttype = 'S' OR objecttype = 'V' ).
+      IF sy-subrc = 0.
+        DELETE ct_tadir.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
   METHOD select_objects.
 
     DATA:
@@ -320,6 +343,8 @@ CLASS zcl_abapgit_tadir IMPLEMENTATION.
         AND srcsystem  IN lt_srcsystem
         ORDER BY PRIMARY KEY ##TOO_MANY_ITAB_FIELDS. "#EC CI_GENBUFF "#EC CI_SUBRC
     ENDIF.
+
+    remove_svim_with_tobj( CHANGING ct_tadir = et_tadir ).
 
     SORT et_tadir BY devclass pgmid object obj_name.
 

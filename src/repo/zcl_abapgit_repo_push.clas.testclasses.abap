@@ -41,6 +41,9 @@ CLASS ltd_exit IMPLEMENTATION.
     ENDIF.
   ENDMETHOD.
 
+  METHOD zif_abapgit_exit~adjust_pull_decisions.
+  ENDMETHOD.
+
   METHOD zif_abapgit_exit~validate_after_push.
     ltd_calls=>add( `after` ).
     IF mv_fail_after = abap_true.

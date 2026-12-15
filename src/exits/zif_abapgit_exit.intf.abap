@@ -43,6 +43,14 @@ INTERFACE zif_abapgit_exit PUBLIC.
     RETURNING
       VALUE(rv_filename) TYPE string.
 
+  METHODS adjust_pull_decisions
+    IMPORTING
+      !ii_repo   TYPE REF TO zif_abapgit_repo
+    CHANGING
+      !cs_checks TYPE zif_abapgit_definitions=>ty_deserialize_checks
+    RAISING
+      zcx_abapgit_exception.
+
   METHODS allow_sap_objects
     RETURNING
       VALUE(rv_allowed) TYPE abap_bool.
