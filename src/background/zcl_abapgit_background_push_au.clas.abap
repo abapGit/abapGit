@@ -20,11 +20,16 @@ CLASS zcl_abapgit_background_push_au DEFINITION
         !ii_repo_online TYPE REF TO zif_abapgit_repo_online
       RAISING
         zcx_abapgit_exception .
-    METHODS determine_user_details
+    METHODS determine_user
       IMPORTING
         !iv_changed_by TYPE syuname
       RETURNING
-        VALUE(rs_user) TYPE zif_abapgit_git_definitions=>ty_git_user .
+        VALUE(rv_user) TYPE string.
+    METHODS determine_email
+      IMPORTING
+        !iv_changed_by  TYPE syuname
+      RETURNING
+        VALUE(rv_email) TYPE string.
     METHODS push_deletions
       IMPORTING
         !ii_repo_online TYPE REF TO zif_abapgit_repo_online
@@ -67,23 +72,31 @@ CLASS zcl_abapgit_background_push_au IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD determine_user_details.
+  METHOD determine_email.
 
     DATA li_user_record TYPE REF TO zif_abapgit_user_record.
 
-
     li_user_record = zcl_abapgit_env_factory=>get_user_record( ).
-    rs_user-name = li_user_record->get_name( iv_changed_by ).
-    rs_user-email = li_user_record->get_email( iv_changed_by ).
+    rv_email = li_user_record->get_email( iv_changed_by ).
 
 *   If no email, fall back to localhost/default email
-    IF rs_user-email IS INITIAL.
-      rs_user-email = |{ iv_changed_by }@localhost|.
+    IF rv_email IS INITIAL.
+      rv_email = |{ iv_changed_by }@localhost|.
     ENDIF.
 
+  ENDMETHOD.
+
+
+  METHOD determine_user.
+
+    DATA li_user_record TYPE REF TO zif_abapgit_user_record.
+
+    li_user_record = zcl_abapgit_env_factory=>get_user_record( ).
+    rv_user = li_user_record->get_name( iv_changed_by ).
+
 *   If no full name maintained, just use changed by user name
-    IF rs_user-name IS INITIAL.
-      rs_user-name  = iv_changed_by.
+    IF rv_user IS INITIAL.
+      rv_user = iv_changed_by.
     ENDIF.
 
   ENDMETHOD.
@@ -97,7 +110,7 @@ CLASS zcl_abapgit_background_push_au IMPLEMENTATION.
              changed_by TYPE syuname,
            END OF ty_changed.
 
-    DATA: ls_comment    TYPE zif_abapgit_git_definitions=>ty_comment,
+    DATA: ls_commit     TYPE zif_abapgit_services_git=>ty_commit_fields,
           ls_files      TYPE zif_abapgit_definitions=>ty_stage_files,
           lt_changed    TYPE HASHED TABLE OF ty_changed WITH UNIQUE KEY filename path changed_by,
           ls_changed    TYPE ty_changed,
@@ -130,10 +143,11 @@ CLASS zcl_abapgit_background_push_au IMPLEMENTATION.
     DELETE ADJACENT DUPLICATES FROM lt_users.
 
     LOOP AT lt_users INTO lv_changed_by.
-      CLEAR: ls_comment.
+      CLEAR: ls_commit.
 
 *     Fill user details
-      ls_comment-committer = determine_user_details( lv_changed_by ).
+      ls_commit-committer_name  = determine_user( lv_changed_by ).
+      ls_commit-committer_email = determine_email( lv_changed_by ).
 
       CREATE OBJECT lo_stage.
 
@@ -147,7 +161,7 @@ CLASS zcl_abapgit_background_push_au IMPLEMENTATION.
           TRANSPORTING NO FIELDS.
         IF sy-subrc = 0.
           mi_log->add_info( |stage: {
-            ls_comment-committer-name } {
+            ls_commit-committer_name } {
             <ls_local>-file-path } {
             <ls_local>-file-filename }| ).
 
@@ -173,16 +187,17 @@ CLASS zcl_abapgit_background_push_au IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
 
-      ls_comment-comment = build_comment( ls_user_files ).
+      ls_commit-comment = build_comment( ls_user_files ).
 
-      zcl_abapgit_repo_factory=>get_repo_push( ii_repo_online )->push(
-        is_comment = ls_comment
-        io_stage   = lo_stage ).
+      zcl_abapgit_services_git=>commit(
+        is_commit      = ls_commit
+        ii_repo_online = ii_repo_online
+        io_stage       = lo_stage ).
     ENDLOOP.
 
     IF lines( ls_files-remote ) > 0.
-      push_deletions( ii_repo_online  = ii_repo_online
-                      is_files        = ls_files ).
+      push_deletions( ii_repo_online = ii_repo_online
+                      is_files       = ls_files ).
     ENDIF.
 
   ENDMETHOD.
@@ -190,8 +205,8 @@ CLASS zcl_abapgit_background_push_au IMPLEMENTATION.
 
   METHOD push_deletions.
 
-    DATA: lo_stage   TYPE REF TO zcl_abapgit_stage,
-          ls_comment TYPE zif_abapgit_git_definitions=>ty_comment.
+    DATA: lo_stage  TYPE REF TO zcl_abapgit_stage,
+          ls_commit TYPE zif_abapgit_services_git=>ty_commit_fields.
 
     FIELD-SYMBOLS: <ls_remote> LIKE LINE OF is_files-remote.
 
@@ -199,7 +214,7 @@ CLASS zcl_abapgit_background_push_au IMPLEMENTATION.
 
     CREATE OBJECT lo_stage.
 
-    ls_comment-comment = 'BG: Deletion'.
+    ls_commit-comment = 'BG: Deletion'.
 
     LOOP AT is_files-remote ASSIGNING <ls_remote>.
 
@@ -208,17 +223,18 @@ CLASS zcl_abapgit_background_push_au IMPLEMENTATION.
       lo_stage->rm( iv_path     = <ls_remote>-path
                     iv_filename = <ls_remote>-filename ).
 
-      CONCATENATE ls_comment-comment cl_abap_char_utilities=>newline <ls_remote>-filename
-        INTO ls_comment-comment.
+      CONCATENATE ls_commit-comment cl_abap_char_utilities=>newline <ls_remote>-filename
+        INTO ls_commit-comment.
 
     ENDLOOP.
 
-    ls_comment-committer-name  = 'Deletion'.
-    ls_comment-committer-email = 'deletion@localhost'.
+    ls_commit-committer_name  = 'Deletion'.
+    ls_commit-committer_email = 'deletion@localhost'.
 
-    zcl_abapgit_repo_factory=>get_repo_push( ii_repo_online )->push(
-      is_comment = ls_comment
-      io_stage   = lo_stage ).
+    zcl_abapgit_services_git=>commit(
+      is_commit      = ls_commit
+      ii_repo_online = ii_repo_online
+      io_stage       = lo_stage ).
 
   ENDMETHOD.
 
