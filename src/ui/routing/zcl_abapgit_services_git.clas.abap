@@ -62,9 +62,9 @@ CLASS zcl_abapgit_services_git DEFINITION
 
     CLASS-METHODS get_commit_defaults
       IMPORTING
-        !iv_url    TYPE string
+        !iv_url   TYPE string
       CHANGING
-        !cs_commit TYPE zif_abapgit_services_git=>ty_commit_fields
+        cs_commit TYPE zif_abapgit_services_git=>ty_commit_fields
       RAISING
         zcx_abapgit_exception.
 
