@@ -65,9 +65,9 @@ CLASS zcl_abapgit_background_push_fi IMPLEMENTATION.
 
   METHOD push_fixed.
 
-    DATA: ls_comment TYPE zif_abapgit_git_definitions=>ty_comment,
-          ls_files   TYPE zif_abapgit_definitions=>ty_stage_files,
-          lo_stage   TYPE REF TO zcl_abapgit_stage.
+    DATA: ls_commit TYPE zif_abapgit_services_git=>ty_commit_fields,
+          ls_files  TYPE zif_abapgit_definitions=>ty_stage_files,
+          lo_stage  TYPE REF TO zcl_abapgit_stage.
 
     FIELD-SYMBOLS: <ls_local>  LIKE LINE OF ls_files-local,
                    <ls_remote> LIKE LINE OF ls_files-remote.
@@ -95,13 +95,14 @@ CLASS zcl_abapgit_background_push_fi IMPLEMENTATION.
 
     ENDLOOP.
 
-    ls_comment-committer-name  = iv_name.
-    ls_comment-committer-email = iv_email.
-    ls_comment-comment         = build_comment( ls_files ).
+    ls_commit-committer_name  = iv_name.
+    ls_commit-committer_email = iv_email.
+    ls_commit-comment         = build_comment( ls_files ).
 
-    zcl_abapgit_repo_factory=>get_repo_push( ii_repo_online )->push(
-      is_comment = ls_comment
-      io_stage   = lo_stage ).
+    zcl_abapgit_services_git=>commit(
+      is_commit      = ls_commit
+      ii_repo_online = ii_repo_online
+      io_stage       = lo_stage ).
 
   ENDMETHOD.
 
