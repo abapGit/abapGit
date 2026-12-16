@@ -196,19 +196,13 @@ CLASS zcl_abapgit_object_enho IMPLEMENTATION.
 
   METHOD zif_abapgit_object~exists.
 
-    DATA: lv_enh_id TYPE enhname.
-
+    DATA lv_enh_id TYPE enhname.
 
     lv_enh_id = ms_item-obj_name.
-    TRY.
-        cl_enh_factory=>get_enhancement(
-          enhancement_id   = lv_enh_id
-          run_dark         = abap_true
-          bypassing_buffer = abap_true ).
-        rv_bool = abap_true.
-      CATCH cx_enh_root.
-        rv_bool = abap_false.
-    ENDTRY.
+    SELECT SINGLE enhname FROM enhheader INTO lv_enh_id
+      WHERE enhname = lv_enh_id
+        AND version IN ('A', 'I').
+    rv_bool = boolc( sy-subrc = 0 ).
 
   ENDMETHOD.
 
