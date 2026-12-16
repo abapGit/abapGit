@@ -64,11 +64,18 @@ CLASS zcl_abapgit_popup_pull_request IMPLEMENTATION.
 
   METHOD zif_abapgit_gui_render_item~render.
 
+    DATA lv_pull TYPE string.
+
     FIELD-SYMBOLS <ls_pr> TYPE zif_abapgit_pr_enum_provider=>ty_pull_request.
 
     ASSIGN iv_item TO <ls_pr>.
 
-    ri_html = zcl_abapgit_html=>create( |<b>{ <ls_pr>-number }</b> - { <ls_pr>-title } @{ <ls_pr>-user }| ).
+    lv_pull = <ls_pr>-number.
+    IF <ls_pr>-draft IS INITIAL.
+      lv_pull = |<b>{ lv_pull }</b>|.
+    ENDIF.
+
+    ri_html = zcl_abapgit_html=>create( |{ lv_pull } - { <ls_pr>-title } @{ <ls_pr>-user }| ).
 
   ENDMETHOD.
 
