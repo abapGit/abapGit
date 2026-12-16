@@ -22,6 +22,10 @@ CLASS zcl_abapgit_gui_page_repo_view DEFINITION
         display_more      TYPE string VALUE 'display_more' ##NO_TEXT,
         go_data           TYPE string VALUE 'go_data',
         go_unit           TYPE string VALUE 'go_unit',
+        add_to_tr         TYPE string VALUE 'add_to_tr',
+        add_to_tr_lock    TYPE string VALUE 'add_to_tr_lock',
+        add_to_tr_nolock  TYPE string VALUE 'add_to_tr_nolock',
+        add_to_tr_cancel  TYPE string VALUE 'add_to_tr_cancel',
       END OF c_actions .
 
     CLASS-METHODS create
@@ -330,7 +334,7 @@ CLASS zcl_abapgit_gui_page_repo_view IMPLEMENTATION.
     IF mv_are_changes_recorded_in_tr = abap_true.
       ro_advanced_dropdown->add(
         iv_txt = 'Add All Objects to Transport'
-        iv_act = |{ zif_abapgit_definitions=>c_action-repo_add_all_obj_to_trans_req }?key={ mv_key }| ).
+        iv_act = c_actions-add_to_tr ).
     ENDIF.
     IF mi_repo->is_offline( ) = abap_true.
       ro_advanced_dropdown->add( iv_txt = 'Export by Transport'
@@ -1205,6 +1209,29 @@ CLASS zcl_abapgit_gui_page_repo_view IMPLEMENTATION.
         rs_handled-page  = zcl_abapgit_gui_page_runit=>create( mi_repo ).
         rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page.
 
+      WHEN c_actions-add_to_tr.
+        lcl_popup_to_confirm=>create(
+          iv_titlebar              = 'Add All Objects to Transport'
+          iv_text_question         = 'Shall all objects be locked in the transport request?'
+          iv_text_button_1         = 'Add & Lock'
+          iv_action_button_1       = c_actions-add_to_tr_lock
+          iv_text_button_2         = 'Add & Don''t Lock'
+          iv_action_button_2       = c_actions-add_to_tr_nolock
+          iv_display_cancel_button = abap_true
+          iv_action_cancel         = c_actions-add_to_tr_cancel ).
+        rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
+
+      WHEN c_actions-add_to_tr_lock OR c_actions-add_to_tr_nolock.
+        lcl_popup_to_confirm=>close( ).
+        zcl_abapgit_transport=>add_all_objects_to_trans_req(
+          iv_key          = mv_key
+          iv_lock_objects = boolc( ii_event->mv_action = c_actions-add_to_tr_lock ) ).
+        rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
+
+      WHEN c_actions-add_to_tr_cancel.
+        lcl_popup_to_confirm=>close( ).
+        rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
+
       WHEN c_actions-toggle_hide_files. " Toggle file display
         mv_hide_files    = zcl_abapgit_persist_factory=>get_user( )->toggle_hide_files( ).
         rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
@@ -1548,6 +1575,8 @@ CLASS zcl_abapgit_gui_page_repo_view IMPLEMENTATION.
       " Block the repository page while the ref selection modal is open
       ri_html->add( zcl_abapgit_gui_in_page_modal=>create( mo_ref_selection ) ).
     ENDIF.
+
+    ri_html->add( lcl_popup_to_confirm=>render( ) ).
 
   ENDMETHOD.
 ENDCLASS.

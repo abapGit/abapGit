@@ -4,6 +4,7 @@ CLASS ltcl_data_utils_test DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURA
     METHODS build_data_filename FOR TESTING RAISING cx_static_check.
     METHODS build_config_filename FOR TESTING RAISING cx_static_check.
     METHODS build_table_itab FOR TESTING RAISING cx_static_check.
+    METHODS build_table_itab_string FOR TESTING RAISING cx_static_check.
 
 ENDCLASS.
 
@@ -46,6 +47,17 @@ CLASS ltcl_data_utils_test IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       act = zcl_abapgit_data_utils=>build_config_filename( ls_config )
       exp = '#nspc#t200.conf.json' ).
+
+  ENDMETHOD.
+
+  METHOD build_table_itab_string.
+
+    DATA lv_name TYPE string.
+    DATA lr_data TYPE REF TO data.
+
+    lv_name = 'T100'.
+    lr_data = zcl_abapgit_data_utils=>build_table_itab( lv_name ).
+    cl_abap_unit_assert=>assert_bound( lr_data ).
 
   ENDMETHOD.
 

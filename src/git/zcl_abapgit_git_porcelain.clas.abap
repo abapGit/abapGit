@@ -56,6 +56,16 @@ CLASS zcl_abapgit_git_porcelain DEFINITION
         !iv_from TYPE zif_abapgit_git_definitions=>ty_sha1
       RAISING
         zcx_abapgit_exception .
+    CLASS-METHODS create_initial_commit
+      IMPORTING
+        !iv_url          TYPE string
+        !iv_branch_name  TYPE string
+        !is_comment      TYPE zif_abapgit_git_definitions=>ty_comment
+        !it_files        TYPE zif_abapgit_git_definitions=>ty_files_tt
+      RETURNING
+        VALUE(rv_commit) TYPE zif_abapgit_git_definitions=>ty_sha1
+      RAISING
+        zcx_abapgit_exception .
     CLASS-METHODS create_tag
       IMPORTING
         !iv_url TYPE string
@@ -109,6 +119,18 @@ CLASS zcl_abapgit_git_porcelain DEFINITION
         !it_expanded      TYPE zif_abapgit_git_definitions=>ty_expanded_tt
       RETURNING
         VALUE(rt_folders) TYPE ty_folders_tt .
+    CLASS-METHODS build_push_objects
+      IMPORTING
+        !is_comment     TYPE zif_abapgit_git_definitions=>ty_comment
+        !it_trees       TYPE ty_trees_tt
+        !it_blobs       TYPE zif_abapgit_git_definitions=>ty_files_tt
+        !iv_parent      TYPE zif_abapgit_git_definitions=>ty_sha1
+        !iv_parent2     TYPE zif_abapgit_git_definitions=>ty_sha1 OPTIONAL
+      EXPORTING
+        !ev_new_commit  TYPE zif_abapgit_git_definitions=>ty_sha1
+        !et_new_objects TYPE zif_abapgit_definitions=>ty_objects_tt
+      RAISING
+        zcx_abapgit_exception .
     CLASS-METHODS receive_pack_push
       IMPORTING
         !is_comment     TYPE zif_abapgit_git_definitions=>ty_comment
@@ -157,6 +179,97 @@ ENDCLASS.
 
 
 CLASS zcl_abapgit_git_porcelain IMPLEMENTATION.
+
+
+  METHOD build_push_objects.
+
+    DATA: lv_time   TYPE zcl_abapgit_git_time=>ty_unixtime,
+          lv_commit TYPE xstring,
+          ls_object LIKE LINE OF et_new_objects,
+          ls_commit TYPE zcl_abapgit_git_pack=>ty_commit,
+          lv_uindex TYPE sy-index.
+
+    FIELD-SYMBOLS: <ls_tree> LIKE LINE OF it_trees,
+                   <ls_blob> LIKE LINE OF it_blobs.
+
+
+* the caller can supply a timestamp, eg when replaying historic changes,
+* it is used for both the committer and the author
+    lv_time = is_comment-time.
+    IF lv_time IS INITIAL.
+      lv_time = zcl_abapgit_git_time=>get_unix( ).
+    ENDIF.
+
+    READ TABLE it_trees ASSIGNING <ls_tree> WITH KEY path = '/'.
+    ASSERT sy-subrc = 0.
+
+* new commit
+    ls_commit-committer = |{ is_comment-committer-name
+      } <{ is_comment-committer-email }> { lv_time }|.
+    IF is_comment-author-name IS NOT INITIAL.
+      ls_commit-author = |{ is_comment-author-name
+        } <{ is_comment-author-email }> { lv_time }|.
+    ELSE.
+      ls_commit-author = ls_commit-committer.
+    ENDIF.
+
+    ls_commit-tree      = <ls_tree>-sha1.
+    ls_commit-parent    = iv_parent.
+    ls_commit-parent2   = iv_parent2.
+    ls_commit-body      = is_comment-comment.
+    lv_commit = zcl_abapgit_git_pack=>encode_commit( ls_commit ).
+
+    ls_object-sha1 = zcl_abapgit_hash=>sha1_commit( lv_commit ).
+    ls_object-type = zif_abapgit_git_definitions=>c_type-commit.
+    ls_object-data = lv_commit.
+    APPEND ls_object TO et_new_objects.
+
+    LOOP AT it_trees ASSIGNING <ls_tree>.
+      CLEAR ls_object.
+      ls_object-sha1 = <ls_tree>-sha1.
+
+      READ TABLE et_new_objects
+        WITH KEY type COMPONENTS
+          type = zif_abapgit_git_definitions=>c_type-tree
+          sha1 = ls_object-sha1
+        TRANSPORTING NO FIELDS.
+      IF sy-subrc = 0.
+* two identical trees added at the same time, only add one to the pack
+        CONTINUE.
+      ENDIF.
+
+      ls_object-type = zif_abapgit_git_definitions=>c_type-tree.
+      ls_object-data = <ls_tree>-data.
+      lv_uindex = lv_uindex + 1.
+      ls_object-index = lv_uindex.
+      APPEND ls_object TO et_new_objects.
+    ENDLOOP.
+
+    LOOP AT it_blobs ASSIGNING <ls_blob>.
+      CLEAR ls_object.
+      ls_object-sha1 = zcl_abapgit_hash=>sha1_blob( <ls_blob>-data ).
+
+      READ TABLE et_new_objects
+        WITH KEY type COMPONENTS
+          type = zif_abapgit_git_definitions=>c_type-blob
+          sha1 = ls_object-sha1
+        TRANSPORTING NO FIELDS.
+      IF sy-subrc = 0.
+* two identical files added at the same time, only add one blob to the pack
+        CONTINUE.
+      ENDIF.
+
+      ls_object-type = zif_abapgit_git_definitions=>c_type-blob.
+* note <ls_blob>-data can be empty, #1857 allow empty files - some more checks needed?
+      ls_object-data = <ls_blob>-data.
+      lv_uindex = lv_uindex + 1.
+      ls_object-index = lv_uindex.
+      APPEND ls_object TO et_new_objects.
+    ENDLOOP.
+
+    ev_new_commit = zcl_abapgit_hash=>sha1_commit( lv_commit ).
+
+  ENDMETHOD.
 
 
   METHOD build_trees.
@@ -270,6 +383,38 @@ CLASS zcl_abapgit_git_porcelain IMPLEMENTATION.
       iv_new         = iv_from
       iv_branch_name = iv_name
       iv_pack        = empty_packfile( ) ).
+
+  ENDMETHOD.
+
+
+  METHOD create_initial_commit.
+
+    DATA lt_expanded TYPE zif_abapgit_git_definitions=>ty_expanded_tt.
+    DATA lt_trees    TYPE ty_trees_tt.
+
+    FIELD-SYMBOLS <ls_file> LIKE LINE OF it_files.
+    FIELD-SYMBOLS <ls_exp>  LIKE LINE OF lt_expanded.
+
+    LOOP AT it_files ASSIGNING <ls_file>.
+      APPEND INITIAL LINE TO lt_expanded ASSIGNING <ls_exp>.
+      <ls_exp>-path  = <ls_file>-path.
+      <ls_exp>-name  = <ls_file>-filename.
+      <ls_exp>-sha1  = zcl_abapgit_hash=>sha1_blob( <ls_file>-data ).
+      <ls_exp>-chmod = zif_abapgit_git_definitions=>c_chmod-file.
+    ENDLOOP.
+
+    lt_trees = build_trees( lt_expanded ).
+
+    receive_pack_push(
+      EXPORTING
+        is_comment     = is_comment
+        it_trees       = lt_trees
+        it_blobs       = it_files
+        iv_parent      = ''
+        iv_url         = iv_url
+        iv_branch_name = iv_branch_name
+      IMPORTING
+        ev_new_commit  = rv_commit ).
 
   ENDMETHOD.
 
@@ -563,98 +708,31 @@ CLASS zcl_abapgit_git_porcelain IMPLEMENTATION.
 
   METHOD receive_pack_push.
 
-    DATA: lv_time   TYPE zcl_abapgit_git_time=>ty_unixtime,
-          lv_commit TYPE xstring,
-          lv_pack   TYPE xstring,
-          ls_object LIKE LINE OF et_new_objects,
-          ls_commit TYPE zcl_abapgit_git_pack=>ty_commit,
-          lv_uindex TYPE sy-index.
+    DATA lv_pack TYPE xstring.
+    DATA lv_old  TYPE zif_abapgit_git_definitions=>ty_sha1.
 
-    FIELD-SYMBOLS: <ls_tree> LIKE LINE OF it_trees,
-                   <ls_blob> LIKE LINE OF it_blobs.
-
-
-* the caller can supply a timestamp, eg when replaying historic changes,
-* it is used for both the committer and the author
-    lv_time = is_comment-time.
-    IF lv_time IS INITIAL.
-      lv_time = zcl_abapgit_git_time=>get_unix( ).
-    ENDIF.
-
-    READ TABLE it_trees ASSIGNING <ls_tree> WITH KEY path = '/'.
-    ASSERT sy-subrc = 0.
-
-* new commit
-    ls_commit-committer = |{ is_comment-committer-name
-      } <{ is_comment-committer-email }> { lv_time }|.
-    IF is_comment-author-name IS NOT INITIAL.
-      ls_commit-author = |{ is_comment-author-name
-        } <{ is_comment-author-email }> { lv_time }|.
-    ELSE.
-      ls_commit-author = ls_commit-committer.
-    ENDIF.
-
-    ls_commit-tree      = <ls_tree>-sha1.
-    ls_commit-parent    = iv_parent.
-    ls_commit-parent2   = iv_parent2.
-    ls_commit-body      = is_comment-comment.
-    lv_commit = zcl_abapgit_git_pack=>encode_commit( ls_commit ).
-
-    ls_object-sha1 = zcl_abapgit_hash=>sha1_commit( lv_commit ).
-    ls_object-type = zif_abapgit_git_definitions=>c_type-commit.
-    ls_object-data = lv_commit.
-    APPEND ls_object TO et_new_objects.
-
-    LOOP AT it_trees ASSIGNING <ls_tree>.
-      CLEAR ls_object.
-      ls_object-sha1 = <ls_tree>-sha1.
-
-      READ TABLE et_new_objects
-        WITH KEY type COMPONENTS
-          type = zif_abapgit_git_definitions=>c_type-tree
-          sha1 = ls_object-sha1
-        TRANSPORTING NO FIELDS.
-      IF sy-subrc = 0.
-* two identical trees added at the same time, only add one to the pack
-        CONTINUE.
-      ENDIF.
-
-      ls_object-type = zif_abapgit_git_definitions=>c_type-tree.
-      ls_object-data = <ls_tree>-data.
-      lv_uindex = lv_uindex + 1.
-      ls_object-index = lv_uindex.
-      APPEND ls_object TO et_new_objects.
-    ENDLOOP.
-
-    LOOP AT it_blobs ASSIGNING <ls_blob>.
-      CLEAR ls_object.
-      ls_object-sha1 = zcl_abapgit_hash=>sha1_blob( <ls_blob>-data ).
-
-      READ TABLE et_new_objects
-        WITH KEY type COMPONENTS
-          type = zif_abapgit_git_definitions=>c_type-blob
-          sha1 = ls_object-sha1
-        TRANSPORTING NO FIELDS.
-      IF sy-subrc = 0.
-* two identical files added at the same time, only add one blob to the pack
-        CONTINUE.
-      ENDIF.
-
-      ls_object-type = zif_abapgit_git_definitions=>c_type-blob.
-* note <ls_blob>-data can be empty, #1857 allow empty files - some more checks needed?
-      ls_object-data = <ls_blob>-data.
-      lv_uindex = lv_uindex + 1.
-      ls_object-index = lv_uindex.
-      APPEND ls_object TO et_new_objects.
-    ENDLOOP.
+    build_push_objects(
+      EXPORTING
+        is_comment     = is_comment
+        it_trees       = it_trees
+        it_blobs       = it_blobs
+        iv_parent      = iv_parent
+        iv_parent2     = iv_parent2
+      IMPORTING
+        ev_new_commit  = ev_new_commit
+        et_new_objects = et_new_objects ).
 
     lv_pack = zcl_abapgit_git_pack=>encode( et_new_objects ).
 
-    ev_new_commit = zcl_abapgit_hash=>sha1_commit( lv_commit ).
+* a commit without parent creates the branch, the old value is then all zeros
+    lv_old = iv_parent.
+    IF lv_old IS INITIAL.
+      lv_old = c_zero.
+    ENDIF.
 
     zcl_abapgit_git_transport=>receive_pack(
       iv_url         = iv_url
-      iv_old         = iv_parent
+      iv_old         = lv_old
       iv_new         = ev_new_commit
       iv_branch_name = iv_branch_name
       iv_pack        = lv_pack ).

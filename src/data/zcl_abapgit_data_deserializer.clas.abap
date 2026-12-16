@@ -233,23 +233,34 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
   METHOD read_database_table.
 
     DATA lv_where LIKE LINE OF it_where.
+    DATA lv_table TYPE string.
 
     FIELD-SYMBOLS <lg_tab> TYPE ANY TABLE.
 
-    rr_data = zcl_abapgit_data_utils=>build_table_itab( iv_name ).
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+    TRY.
+        lv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = iv_name
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { iv_name }| ).
+    ENDTRY.
+    rr_data = zcl_abapgit_data_utils=>build_table_itab( lv_table ).
     ASSIGN rr_data->* TO <lg_tab>.
 
     LOOP AT it_where INTO lv_where.
-      SELECT * FROM (iv_name) APPENDING TABLE <lg_tab> WHERE (lv_where) ORDER BY PRIMARY KEY.
+      SELECT * FROM (lv_table) APPENDING TABLE <lg_tab> WHERE (lv_where) ORDER BY PRIMARY KEY.
     ENDLOOP.
     IF lines( it_where ) = 0.
-      SELECT * FROM (iv_name) INTO TABLE <lg_tab> ORDER BY PRIMARY KEY.
+      SELECT * FROM (lv_table) INTO TABLE <lg_tab> ORDER BY PRIMARY KEY.
     ENDIF.
 
   ENDMETHOD.
 
 
   METHOD write_database_table.
+
+    DATA lv_table TYPE string.
 
     FIELD-SYMBOLS <lg_del> TYPE ANY TABLE.
     FIELD-SYMBOLS <lg_ins> TYPE ANY TABLE.
@@ -259,26 +270,35 @@ CLASS zcl_abapgit_data_deserializer IMPLEMENTATION.
       zcx_abapgit_exception=>raise( |Table { iv_name } not found for data deserialization| ).
     ENDIF.
 
+    " Keep in this method: SAP CVA (check 1118) only accepts the check in the method of the dynamic SELECT
+    TRY.
+        lv_table = cl_abap_dyn_prg=>check_table_name_str(
+          val      = iv_name
+          packages = '' ).
+      CATCH cx_abap_not_a_table cx_abap_not_in_package.
+        zcx_abapgit_exception=>raise( |Invalid database table { iv_name }| ).
+    ENDTRY.
+
     ASSIGN ir_del->* TO <lg_del>.
     ASSIGN ir_ins->* TO <lg_ins>.
     ASSIGN ir_upd->* TO <lg_upd>.
 
     IF lines( <lg_del> ) > 0.
-      DELETE (iv_name) FROM TABLE <lg_del>.
+      DELETE (lv_table) FROM TABLE <lg_del>.
       IF sy-subrc <> 0.
         zcx_abapgit_exception=>raise( |Error deleting { lines( <lg_del> ) } records from table { iv_name }| ).
       ENDIF.
     ENDIF.
 
     IF lines( <lg_ins> ) > 0.
-      INSERT (iv_name) FROM TABLE <lg_ins>.
+      INSERT (lv_table) FROM TABLE <lg_ins>.
       IF sy-subrc <> 0.
         zcx_abapgit_exception=>raise( |Error inserting { lines( <lg_ins> ) } records into table { iv_name }| ).
       ENDIF.
     ENDIF.
 
     IF lines( <lg_upd> ) > 0.
-      UPDATE (iv_name) FROM TABLE <lg_upd>.
+      UPDATE (lv_table) FROM TABLE <lg_upd>.
       IF sy-subrc <> 0.
         zcx_abapgit_exception=>raise( |Error updating { lines( <lg_upd> ) } records into table { iv_name }| ).
       ENDIF.
