@@ -290,6 +290,8 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
         RAISING zcx_abapgit_exception,
       pack_ref_delta_zlib_in_sha FOR TESTING
         RAISING zcx_abapgit_exception,
+      pack_multi_edge_cases FOR TESTING
+        RAISING zcx_abapgit_exception,
       sort_tree1 FOR TESTING,
       sort_tree2 FOR TESTING.
 
@@ -495,14 +497,14 @@ CLASS ltcl_pack IMPLEMENTATION.
 
   METHOD pack_ref_delta_zlib_in_sha.
 
-    " Object 1 followed by a REF_DELTA, plus direct test of decompress_by_header when
-    " the 20-byte base SHA-1 contains a decoy 35 789C before the real REF_DELTA zlib header.
+    " Object 1 ('decoy-17714') has SHA-1 06bd4295785a1779025926789c2587e4f32ef864, which
+    " contains a decoy non-REF_DELTA header + zlib header + valid BTYPE (26 789C 25) inside
+    " Object 2's 20-byte REF_DELTA base SHA-1. The speculative fast path accepts the decoy
+    " on Object 1, fails on Object 2, backtracks to Object 1's verified fallback, and then
+    " decodes the REF_DELTA cleanly.
     CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
                lc_zlib        TYPE x LENGTH 2  VALUE '789C',
-               lc_delta_ins   TYPE x LENGTH 3  VALUE '050505',
-               lc_decoy_sha   TYPE x LENGTH 20 VALUE '112233445535789C99AABBCCDDEEFF0011223344',
-               lc_ref_hdr     TYPE x LENGTH 1  VALUE '75',
-               lc_tail_pad    TYPE x LENGTH 24 VALUE '000000000000000000000000000000000000000000000000'.
+               lc_delta_ins   TYPE x LENGTH 3  VALUE '0B0505'.
 
     DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
           lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
@@ -515,43 +517,16 @@ CLASS ltcl_pack IMPLEMENTATION.
           lv_header  TYPE xstring,
           lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32,
           lv_sha1    TYPE zif_abapgit_git_definitions=>ty_sha1,
-          lv_stream  TYPE xstring,
-          lv_buf     TYPE xstring,
-          lv_out     TYPE xstring,
-          lv_head    TYPE zif_abapgit_git_definitions=>ty_adler32,
-          lv_ok      TYPE abap_bool.
+          lv_stream  TYPE xstring.
 
-    lv_base = zcl_abapgit_convert=>string_to_xstring_utf8( 'hello' ).
+    lv_base = zcl_abapgit_convert=>string_to_xstring_utf8( 'decoy-17714' ).
     lv_target = zcl_abapgit_convert=>string_to_xstring_utf8( 'world' ).
     lv_sha1 = zcl_abapgit_hash=>sha1_blob( lv_base ).
+    cl_abap_unit_assert=>assert_equals(
+      exp = '06bd4295785a1779025926789c2587e4f32ef864'
+      act = lv_sha1 ).
     lv_base_x = to_upper( lv_sha1 ).
 
-    " 1. Direct test with decoy 35 789C inside the 20-byte REF_DELTA base SHA-1
-    lv_stream = stored_deflate( lv_base ).
-    lv_adler32 = zcl_abapgit_hash=>adler32( lv_base ).
-    CONCATENATE lv_stream lv_adler32 lc_ref_hdr lc_decoy_sha lc_zlib lc_tail_pad
-      INTO lv_buf IN BYTE MODE.
-    zcl_abapgit_git_pack=>decompress_by_header(
-      EXPORTING
-        iv_expected     = xstrlen( lv_base )
-        iv_last         = abap_false
-      IMPORTING
-        ev_ok           = lv_ok
-      CHANGING
-        cv_data         = lv_buf
-        cv_decompressed = lv_out ).
-    cl_abap_unit_assert=>assert_equals(
-      exp = abap_true
-      act = lv_ok ).
-    cl_abap_unit_assert=>assert_equals(
-      exp = lv_base
-      act = lv_out ).
-    lv_head = lv_buf(4).
-    cl_abap_unit_assert=>assert_equals(
-      exp = lv_adler32
-      act = lv_head ).
-
-    " 2. Full pack decode with a REF_DELTA object
     CONCATENATE lc_delta_ins lv_target INTO lv_delta IN BYTE MODE.
     lv_pack = lc_pack_header.
     append_stored_blob(
@@ -574,10 +549,109 @@ CLASS ltcl_pack IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       exp = 2
       act = lines( lt_result ) ).
+    READ TABLE lt_result INTO ls_result INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      exp = lv_base
+      act = ls_result-data ).
     READ TABLE lt_result INTO ls_result INDEX 2.
     cl_abap_unit_assert=>assert_equals(
       exp = lv_target
       act = ls_result-data ).
+
+  ENDMETHOD.
+
+  METHOD pack_multi_edge_cases.
+
+    " Exercise the multi-object fast path (iv_last = abap_false) on three edge cases:
+    " 1. 7801-only pack where Object 1 has an EOB-only last byte (00) overlapping Adler-32
+    " 2. Dynamic-Huffman stream from pack_two_tails_same_data followed by another object
+    " 3. Object 1 whose Adler-32 ends with B0 (MSB=1, blob type 48) before Object 2's header
+    CONSTANTS: lc_pack_two TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
+               lc_zlib_01  TYPE x LENGTH 2  VALUE '7801',
+               lc_eob_obj  TYPE x LENGTH 48
+                 VALUE 'B82578010B63A00310543276094D2BE790D4B2F689CDAB17503472A683AD082B18114C3AB2FCFE8F5CB0020000000000',
+               lc_two_obj1 TYPE x LENGTH 32
+                 VALUE 'B308789C15C10109000000C3A0ACBE7F8871DDB66DDBB66DDBB66DDBB66DDBB6',
+               lc_two_obj2 TYPE x LENGTH 24
+                 VALUE '6DDBB66DDBB66DDBB66D1B000000000000000001E66031E5',
+               lc_af       TYPE x LENGTH 1  VALUE 'AF'.
+
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+          ls_result  LIKE LINE OF lt_result,
+          lv_data    TYPE xstring,
+          lv_pack    TYPE xstring.
+
+    " 1. 7801-only pack with EOB-only last byte on Object 1
+    lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'Second 7801 object' ).
+    CONCATENATE lc_pack_two lc_eob_obj INTO lv_pack IN BYTE MODE.
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_data
+        iv_zlib    = lc_zlib_01
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    finalize_pack( CHANGING cv_pack = lv_pack ).
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+    cl_abap_unit_assert=>assert_equals(
+      exp = 2
+      act = lines( lt_result ) ).
+    READ TABLE lt_result INTO ls_result INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      exp = 600
+      act = xstrlen( ls_result-data ) ).
+    READ TABLE lt_result INTO ls_result INDEX 2.
+    cl_abap_unit_assert=>assert_equals(
+      exp = lv_data
+      act = ls_result-data ).
+
+    " 2. pack_two_tails_same_data stream as Object 1 of a 2-object pack
+    CLEAR lt_objects.
+    lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'Second object after two-tails' ).
+    CONCATENATE lc_pack_two lc_two_obj1 lc_two_obj2 INTO lv_pack IN BYTE MODE.
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_data
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    finalize_pack( CHANGING cv_pack = lv_pack ).
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+    cl_abap_unit_assert=>assert_equals(
+      exp = 2
+      act = lines( lt_result ) ).
+    READ TABLE lt_result INTO ls_result INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      exp = '18608636db760a3ee9a39ecb2138558f7879110c'
+      act = ls_result-sha1 ).
+    READ TABLE lt_result INTO ls_result INDEX 2.
+    cl_abap_unit_assert=>assert_equals(
+      exp = lv_data
+      act = ls_result-data ).
+
+    " 3. Adler-32 of 0xAF is 00B000B0 (last byte B0 has MSB=1 and blob type 48)
+    CLEAR lt_objects.
+    lv_pack = lc_pack_two.
+    lv_data = lc_af.
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_data
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'Object after MSB=1 adler32 byte' ).
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_data
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    finalize_pack( CHANGING cv_pack = lv_pack ).
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+    cl_abap_unit_assert=>assert_equals(
+      exp = lt_objects
+      act = lt_result ).
 
   ENDMETHOD.
 
