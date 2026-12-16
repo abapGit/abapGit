@@ -88,6 +88,13 @@ CLASS zcl_abapgit_git_pack DEFINITION
         VALUE(rv_data) TYPE xstring
       RAISING
         zcx_abapgit_exception .
+    "! Convert an ASCII-armored signature into the gpgsig header value of ty_commit,
+    "! ie. continuation lines indented by one space and terminated by a newline
+    CLASS-METHODS format_gpgsig
+      IMPORTING
+        !iv_signature    TYPE string
+      RETURNING
+        VALUE(rv_gpgsig) TYPE string .
   PROTECTED SECTION.
   PRIVATE SECTION.
 
@@ -313,16 +320,26 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
     ENDLOOP.
 
     lv_length = strlen( lv_string ).
-    IF lv_length >= 6 AND lv_string+0(6) = 'gpgsig'.
-      FIND REGEX |-----END PGP SIGNATURE-----[[:space:]]+|
-        IN lv_string
-        MATCH OFFSET lv_offset
-        MATCH LENGTH lv_length ##REGEX_POSIX.
-      lv_length = lv_length - 1.
-      lv_length_gpgsig = lv_offset + lv_length - 7.
-      lv_length = lv_offset + lv_length.
+    IF lv_length >= 7 AND lv_string+0(7) = `gpgsig `.
+* the signature header spans the first line plus all continuation lines,
+* which start with a single space. This works for any signature format,
+* eg. PGP, SSH and X.509
+      lv_offset = 0.
+      DO.
+        lv_offset = find( val = lv_string
+                          sub = cl_abap_char_utilities=>newline
+                          off = lv_offset ).
+        IF lv_offset < 0.
+          zcx_abapgit_exception=>raise( |Commit signature not terminated| ).
+        ENDIF.
+        lv_offset = lv_offset + 1.
+        IF lv_offset >= lv_length OR lv_string+lv_offset(1) <> ` `.
+          EXIT.
+        ENDIF.
+      ENDDO.
+      lv_length_gpgsig = lv_offset - 7.
       rs_commit-gpgsig = lv_string+7(lv_length_gpgsig).
-      lv_string = lv_string+lv_length.
+      lv_string = lv_string+lv_offset.
     ENDIF.
 
     rs_commit-body = lv_string+1.
@@ -657,6 +674,45 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
 
       lv_hex20 = to_upper( <ls_node>-sha1 ).
       CONCATENATE rv_data lv_xstring lc_null lv_hex20 INTO rv_data IN BYTE MODE.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD format_gpgsig.
+
+    DATA: lv_signature TYPE string,
+          lv_lines     TYPE i,
+          lt_lines     TYPE string_table.
+
+    FIELD-SYMBOLS: <lv_line> LIKE LINE OF lt_lines.
+
+
+    lv_signature = iv_signature.
+    REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>cr_lf
+      IN lv_signature WITH cl_abap_char_utilities=>newline.
+
+    SPLIT lv_signature AT cl_abap_char_utilities=>newline INTO TABLE lt_lines.
+
+* drop trailing empty lines
+    lv_lines = lines( lt_lines ).
+    WHILE lv_lines > 0.
+      READ TABLE lt_lines INDEX lv_lines ASSIGNING <lv_line>.
+      ASSERT sy-subrc = 0.
+      IF <lv_line> IS NOT INITIAL.
+        EXIT.
+      ENDIF.
+      DELETE lt_lines INDEX lv_lines.
+      lv_lines = lv_lines - 1.
+    ENDWHILE.
+
+    LOOP AT lt_lines ASSIGNING <lv_line>.
+      IF sy-tabix = 1.
+        rv_gpgsig = <lv_line>.
+      ELSE.
+        rv_gpgsig = rv_gpgsig && ` ` && <lv_line>.
+      ENDIF.
+      rv_gpgsig = rv_gpgsig && cl_abap_char_utilities=>newline.
     ENDLOOP.
 
   ENDMETHOD.

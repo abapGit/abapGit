@@ -282,6 +282,9 @@ CLASS ltd_exit IMPLEMENTATION.
   METHOD zif_abapgit_exit~serialize_postprocess.
   ENDMETHOD.
 
+  METHOD zif_abapgit_exit~sign_commit.
+  ENDMETHOD.
+
   METHOD zif_abapgit_exit~validate_before_push.
   ENDMETHOD.
 
