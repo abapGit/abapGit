@@ -1,48 +1,56 @@
 CLASS zcl_abapgit_services_git DEFINITION
   PUBLIC
   FINAL
-  CREATE PUBLIC .
+  CREATE PUBLIC.
 
   PUBLIC SECTION.
+
     CLASS-METHODS pull
       IMPORTING
         !iv_key TYPE zif_abapgit_persistence=>ty_repo-key
       RAISING
         zcx_abapgit_exception.
+
     CLASS-METHODS create_branch
       IMPORTING
         !iv_key TYPE zif_abapgit_persistence=>ty_repo-key
       RAISING
         zcx_abapgit_exception.
+
     CLASS-METHODS create_branch_from
       IMPORTING
         !iv_key TYPE zif_abapgit_persistence=>ty_repo-key
       RAISING
         zcx_abapgit_exception.
+
     CLASS-METHODS switch_branch
       IMPORTING
         !iv_key    TYPE zif_abapgit_persistence=>ty_repo-key
         !is_branch TYPE zif_abapgit_git_definitions=>ty_git_branch
       RAISING
         zcx_abapgit_exception.
+
     CLASS-METHODS delete_branch
       IMPORTING
         !iv_key    TYPE zif_abapgit_persistence=>ty_repo-key
         !is_branch TYPE zif_abapgit_git_definitions=>ty_git_branch
       RAISING
         zcx_abapgit_exception.
+
     CLASS-METHODS delete_tag
       IMPORTING
         !iv_key TYPE zif_abapgit_persistence=>ty_repo-key
         !is_tag TYPE zif_abapgit_git_definitions=>ty_git_tag
       RAISING
         zcx_abapgit_exception.
+
     CLASS-METHODS switch_tag
       IMPORTING
         !iv_key TYPE zif_abapgit_persistence=>ty_repo-key
         !is_tag TYPE zif_abapgit_git_definitions=>ty_git_tag
       RAISING
         zcx_abapgit_exception.
+
     CLASS-METHODS commit
       IMPORTING
         !ii_repo_online    TYPE REF TO zif_abapgit_repo_online
@@ -56,7 +64,7 @@ CLASS zcl_abapgit_services_git DEFINITION
       IMPORTING
         !ii_repo_online TYPE REF TO zif_abapgit_repo_online
       CHANGING
-        cs_commit       TYPE zif_abapgit_services_git=>ty_commit_fields
+        !cs_commit      TYPE zif_abapgit_services_git=>ty_commit_fields
       RAISING
         zcx_abapgit_exception.
 
