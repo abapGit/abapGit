@@ -114,99 +114,6 @@ CLASS ltd_user_record IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 
-CLASS ltd_repo DEFINITION FINAL FOR TESTING.
-  PUBLIC SECTION.
-    INTERFACES zif_abapgit_repo_online.
-    DATA ms_data TYPE zif_abapgit_persistence=>ty_repo.
-ENDCLASS.
-
-CLASS ltd_repo IMPLEMENTATION.
-  METHOD zif_abapgit_repo~get_name.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_files_local_filtered.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~checksums.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~deserialize.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~deserialize_checks.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_dot_abapgit.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_files_local.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_files_remote.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_key.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_local_settings.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_tadir_objects.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_package.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~has_remote_source.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~is_offline.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~refresh.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~set_dot_abapgit.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~find_remote_dot_abapgit.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~create_new_log.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~delete_checks.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_dot_apack.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_log.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~get_data_config.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~refresh_local_object.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~refresh_local_objects.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~set_files_remote.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~set_local_settings.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~switch_repo_type.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo~bind_listener.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~get_url.
-    rv_url = ms_data-url.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~get_selected_branch.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~set_url.
-    ms_data-url = iv_url.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~select_branch.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~get_selected_commit.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~get_current_remote.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~select_commit.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~switch_origin.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~get_switched_origin.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~push.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~create_branch.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~check_for_valid_branch.
-  ENDMETHOD.
-  METHOD zif_abapgit_repo_online~get_remote_settings.
-  ENDMETHOD.
-ENDCLASS.
-
 CLASS ltd_exit DEFINITION FINAL FOR TESTING.
   PUBLIC SECTION.
     INTERFACES zif_abapgit_exit.
@@ -300,7 +207,6 @@ CLASS ltcl_services_git DEFINITION FINAL FOR TESTING
     DATA mo_cut TYPE REF TO zcl_abapgit_services_git.
     DATA mo_user TYPE REF TO ltd_persist_user.
     DATA mo_record TYPE REF TO ltd_user_record.
-    DATA mo_repo_online TYPE REF TO ltd_repo.
     DATA mo_exit TYPE REF TO ltd_exit.
 
     METHODS setup.
@@ -320,7 +226,6 @@ CLASS ltcl_services_git IMPLEMENTATION.
     zcl_abapgit_env_injector=>set_user_record( mo_record ).
     CREATE OBJECT mo_exit.
     zcl_abapgit_injector=>set_exit( mo_exit ).
-    CREATE OBJECT mo_repo_online.
     CREATE OBJECT mo_cut.
   ENDMETHOD.
 
@@ -332,13 +237,12 @@ CLASS ltcl_services_git IMPLEMENTATION.
     mo_user->mv_repo_email    = 'repo.dev@example.org'.
     mo_user->mv_default_name  = 'Default Dev'.
     mo_user->mv_default_email = 'default@example.org'.
-    mo_repo_online->zif_abapgit_repo_online~set_url( ltd_persist_user=>c_repo_url ).
 
     mo_cut->get_commit_defaults(
       EXPORTING
-        ii_repo_online = mo_repo_online
+        iv_url    = ltd_persist_user=>c_repo_url
       CHANGING
-        cs_commit      = ls_commit ).
+        cs_commit = ls_commit ).
 
     cl_abap_unit_assert=>assert_equals(
       exp = 'Repo Dev'
@@ -358,9 +262,9 @@ CLASS ltcl_services_git IMPLEMENTATION.
 
     mo_cut->get_commit_defaults(
       EXPORTING
-        ii_repo_online = mo_repo_online
+        iv_url    = ''
       CHANGING
-        cs_commit      = ls_commit ).
+        cs_commit = ls_commit ).
 
     cl_abap_unit_assert=>assert_equals(
       exp = 'Default Dev'
@@ -380,9 +284,9 @@ CLASS ltcl_services_git IMPLEMENTATION.
 
     mo_cut->get_commit_defaults(
       EXPORTING
-        ii_repo_online = mo_repo_online
+        iv_url    = ''
       CHANGING
-        cs_commit      = ls_commit ).
+        cs_commit = ls_commit ).
 
     cl_abap_unit_assert=>assert_equals(
       exp = 'SAP Master Name'
@@ -399,13 +303,12 @@ CLASS ltcl_services_git IMPLEMENTATION.
 
     mo_exit->mv_name  = 'Theo Tester'.
     mo_exit->mv_email = 'theo@test.com'.
-    mo_repo_online->zif_abapgit_repo_online~set_url( ltd_exit=>c_repo_url ).
 
     mo_cut->get_commit_defaults(
       EXPORTING
-        ii_repo_online = mo_repo_online
+        iv_url    = ltd_exit=>c_repo_url
       CHANGING
-        cs_commit      = ls_commit ).
+        cs_commit = ls_commit ).
 
     cl_abap_unit_assert=>assert_equals(
       exp = 'Theo Tester'
@@ -415,5 +318,4 @@ CLASS ltcl_services_git IMPLEMENTATION.
       act = ls_commit-committer_email ).
 
   ENDMETHOD.
-
 ENDCLASS.

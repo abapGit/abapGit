@@ -62,9 +62,9 @@ CLASS zcl_abapgit_services_git DEFINITION
 
     CLASS-METHODS get_commit_defaults
       IMPORTING
-        !ii_repo_online TYPE REF TO zif_abapgit_repo_online
+        !iv_url    TYPE string
       CHANGING
-        !cs_commit      TYPE zif_abapgit_services_git=>ty_commit_fields
+        !cs_commit TYPE zif_abapgit_services_git=>ty_commit_fields
       RAISING
         zcx_abapgit_exception.
 
@@ -261,17 +261,15 @@ CLASS zcl_abapgit_services_git IMPLEMENTATION.
   METHOD get_commit_defaults.
 
     DATA:
-      lv_repo_url      TYPE string,
       li_user_settings TYPE REF TO zif_abapgit_persist_user,
       li_user_record   TYPE REF TO zif_abapgit_user_record,
       li_exit          TYPE REF TO zif_abapgit_exit.
 
     li_user_settings = zcl_abapgit_persist_factory=>get_user( ).
     li_user_record   = zcl_abapgit_env_factory=>get_user_record( ).
-    lv_repo_url      = ii_repo_online->get_url( ).
 
-    IF cs_commit-committer_name IS INITIAL AND lv_repo_url IS NOT INITIAL.
-      cs_commit-committer_name = li_user_settings->get_repo_git_user_name( lv_repo_url ).
+    IF cs_commit-committer_name IS INITIAL AND iv_url IS NOT INITIAL.
+      cs_commit-committer_name = li_user_settings->get_repo_git_user_name( iv_url ).
     ENDIF.
     IF cs_commit-committer_name IS INITIAL.
       cs_commit-committer_name = li_user_settings->get_default_git_user_name( ).
@@ -280,8 +278,8 @@ CLASS zcl_abapgit_services_git IMPLEMENTATION.
       cs_commit-committer_name = li_user_record->get_name( sy-uname ).
     ENDIF.
 
-    IF cs_commit-committer_email IS INITIAL AND lv_repo_url IS NOT INITIAL.
-      cs_commit-committer_email = li_user_settings->get_repo_git_user_email( lv_repo_url ).
+    IF cs_commit-committer_email IS INITIAL AND iv_url IS NOT INITIAL.
+      cs_commit-committer_email = li_user_settings->get_repo_git_user_email( iv_url ).
     ENDIF.
     IF cs_commit-committer_email IS INITIAL.
       cs_commit-committer_email = li_user_settings->get_default_git_user_email( ).
@@ -293,7 +291,7 @@ CLASS zcl_abapgit_services_git IMPLEMENTATION.
     li_exit = zcl_abapgit_exit=>get_instance( ).
     li_exit->change_committer_info(
       EXPORTING
-        iv_repo_url = lv_repo_url
+        iv_repo_url = iv_url
       CHANGING
         cv_name     = cs_commit-committer_name
         cv_email    = cs_commit-committer_email ).
