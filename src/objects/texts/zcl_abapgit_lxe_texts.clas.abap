@@ -171,6 +171,13 @@ CLASS zcl_abapgit_lxe_texts DEFINITION
       RAISING
         zcx_abapgit_exception.
 
+    CLASS-METHODS convert_installed_languages
+      IMPORTING
+        iv_installed_languages TYPE string
+        it_language_filter     TYPE zif_abapgit_environment=>ty_system_language_filter
+      RETURNING
+        VALUE(rt_languages)    TYPE zif_abapgit_definitions=>ty_languages.
+
     CLASS-METHODS laiso_to_langu_safe
       IMPORTING
         iv_laiso        TYPE laiso
@@ -484,9 +491,6 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
   METHOD get_installed_languages.
 
     DATA:
-      lv_index               TYPE i,
-      lv_langu               TYPE sy-langu,
-      lv_laiso               TYPE laiso,
       lv_installed_languages TYPE string,
       lt_language_filter     TYPE zif_abapgit_environment=>ty_system_language_filter.
 
@@ -503,20 +507,36 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
 
       lt_language_filter = zcl_abapgit_factory=>get_environment( )->get_system_language_filter( ).
 
-      DO strlen( lv_installed_languages ) TIMES.
-        lv_index = sy-index - 1.
-        lv_langu = lv_installed_languages+lv_index(1).
-
-        IF lv_langu NOT IN lt_language_filter.
-          CONTINUE.
-        ENDIF.
-
-        lv_laiso = langu_to_laiso_safe( lv_langu ).
-        APPEND lv_laiso TO gt_installed_languages_cache.
-      ENDDO.
+      gt_installed_languages_cache = convert_installed_languages(
+        iv_installed_languages = lv_installed_languages
+        it_language_filter     = lt_language_filter ).
     ENDIF.
 
     rt_languages = gt_installed_languages_cache.
+
+  ENDMETHOD.
+
+  METHOD convert_installed_languages.
+
+    DATA lv_index TYPE i.
+    DATA lv_langu TYPE sy-langu.
+    DATA lv_laiso TYPE laiso.
+
+    DO strlen( iv_installed_languages ) TIMES.
+      lv_index = sy-index - 1.
+      lv_langu = iv_installed_languages+lv_index(1).
+
+      IF lv_langu NOT IN it_language_filter.
+        CONTINUE.
+      ENDIF.
+
+      TRY.
+          lv_laiso = langu_to_laiso_safe( lv_langu ).
+        CATCH zcx_abapgit_exception.
+          CONTINUE.
+      ENDTRY.
+      APPEND lv_laiso TO rt_languages.
+    ENDDO.
 
   ENDMETHOD.
 

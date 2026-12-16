@@ -3,6 +3,7 @@ CLASS ltcl_lxe_texts DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.
   PRIVATE SECTION.
     METHODS:
       check_langs_versus_installed FOR TESTING RAISING zcx_abapgit_exception,
+      convert_installed_languages FOR TESTING,
       lang_string_to_table FOR TESTING,
       table_to_lang_string FOR TESTING.
 
@@ -41,6 +42,46 @@ CLASS ltcl_lxe_texts IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       act = lt_missfits_act
       exp = lt_missfits_exp ).
+
+  ENDMETHOD.
+
+  METHOD convert_installed_languages.
+
+    DATA lt_filter TYPE zif_abapgit_environment=>ty_system_language_filter.
+    DATA ls_filter LIKE LINE OF lt_filter.
+    DATA lt_act TYPE zif_abapgit_definitions=>ty_languages.
+    DATA lt_exp TYPE zif_abapgit_definitions=>ty_languages.
+
+    APPEND 'EN' TO lt_exp.
+    APPEND 'DE' TO lt_exp.
+
+    lt_act = zcl_abapgit_lxe_texts=>convert_installed_languages(
+      iv_installed_languages = '?E?D?'
+      it_language_filter     = lt_filter ).
+    cl_abap_unit_assert=>assert_equals(
+      act = lt_act
+      exp = lt_exp ).
+
+    ls_filter-sign = 'E'.
+    ls_filter-option = 'EQ'.
+    ls_filter-low = 'E'.
+    APPEND ls_filter TO lt_filter.
+    DELETE lt_exp WHERE table_line = 'EN'.
+
+    lt_act = zcl_abapgit_lxe_texts=>convert_installed_languages(
+      iv_installed_languages = '?E?D?'
+      it_language_filter     = lt_filter ).
+    cl_abap_unit_assert=>assert_equals(
+      act = lt_act
+      exp = lt_exp ).
+
+    CLEAR lt_exp.
+    lt_act = zcl_abapgit_lxe_texts=>convert_installed_languages(
+      iv_installed_languages = '???'
+      it_language_filter     = lt_filter ).
+    cl_abap_unit_assert=>assert_equals(
+      act = lt_act
+      exp = lt_exp ).
 
   ENDMETHOD.
 
