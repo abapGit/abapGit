@@ -77,6 +77,12 @@ CLASS zcl_abapgit_gui_page_addonline DEFINITION
       RAISING
         zcx_abapgit_exception.
 
+    METHODS open_create_package
+      RETURNING
+        VALUE(rs_handled) TYPE zif_abapgit_gui_event_handler=>ty_handling_result
+      RAISING
+        zcx_abapgit_exception.
+
 ENDCLASS.
 
 
@@ -278,6 +284,17 @@ CLASS zcl_abapgit_gui_page_addonline IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD open_create_package.
+
+    rs_handled-page  = zcl_abapgit_gui_page_cpackage=>create(
+      iv_name         = |{ mo_form_data->get( c_id-package ) }|
+      io_caller_form  = mo_form_data
+      iv_caller_field = c_id-package ).
+    rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page.
+
+  ENDMETHOD.
+
+
   METHOD validate_form.
 
     DATA:
@@ -350,11 +367,7 @@ CLASS zcl_abapgit_gui_page_addonline IMPLEMENTATION.
             AND zcl_abapgit_factory=>get_sap_package( lv_package )->exists( ) = abap_true.
           zcx_abapgit_exception=>raise( |Package { lv_package } already exists| ).
         ENDIF.
-        rs_handled-page  = zcl_abapgit_gui_page_cpackage=>create(
-          iv_name         = lv_package
-          io_caller_form  = mo_form_data
-          iv_caller_field = c_id-package ).
-        rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page.
+        rs_handled = open_create_package( ).
 
       WHEN c_event-create_repo.
 
@@ -392,9 +405,14 @@ CLASS zcl_abapgit_gui_page_addonline IMPLEMENTATION.
 
         IF mo_validation_log->is_empty( ) = abap_true.
           mo_form_data->to_abap( CHANGING cs_container = ls_repo_params ).
-          li_new_repo = zcl_abapgit_services_repo=>new_online( ls_repo_params ).
-          rs_handled-page  = zcl_abapgit_gui_page_repo_view=>create( li_new_repo->get_key( ) ).
-          rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page_replacing.
+          TRY.
+              li_new_repo = zcl_abapgit_services_repo=>new_online( ls_repo_params ).
+              rs_handled-page  = zcl_abapgit_gui_page_repo_view=>create( li_new_repo->get_key( ) ).
+              rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page_replacing.
+            CATCH zcx_abapgit_package_missing.
+              " Let the user create the package, then return to this form
+              rs_handled = open_create_package( ).
+          ENDTRY.
         ELSE.
           rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render. " Display errors
         ENDIF.

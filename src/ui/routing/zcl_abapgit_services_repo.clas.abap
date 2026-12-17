@@ -272,10 +272,10 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
         WITH KEY file
         COMPONENTS filename = zcl_abapgit_filename_logic=>c_package_file.
       IF sy-subrc <> 0.
-        " If not, give error
-        zcx_abapgit_exception=>raise(
-          iv_text     = |Package { iv_package } does not exist and there's no package included in the repository|
-          iv_longtext = 'Either select an existing package, create a new one, or add a package to the repository' ).
+        " If not, give error (caller can offer to create the package)
+        RAISE EXCEPTION TYPE zcx_abapgit_package_missing
+          EXPORTING
+            iv_package = iv_package.
       ENDIF.
     ENDIF.
 
