@@ -1972,8 +1972,15 @@ function enablePicklistNavigation() {
   }
   updateTabStop(initial);
 
-  var search  = document.getElementById("picklist-search");
-  var noMatch = document.getElementById("picklist-no-match");
+  var search     = document.getElementById("picklist-search");
+  var noMatch    = document.getElementById("picklist-no-match");
+  var lastQuery  = search ? search.value : "";
+  var sizeLocked = false;
+  // Snapshot the label texts before link hints can append hint codes into them
+  var texts = [];
+  for (var t = 0; t < radios.length; t++) {
+    texts.push(radios[t].nextElementSibling.textContent.toLowerCase());
+  }
 
   function isSelectable(radio) {
     return !radio.disabled && radio.nextElementSibling.style.display !== "none";
@@ -1989,29 +1996,42 @@ function enablePicklistNavigation() {
   // Show the entries containing all words of the search, in any order. The first
   // one gets selected: an entry which is not visible must never be chosen.
   function applySearch() {
+    if (search.value === lastQuery) return;
+    lastQuery = search.value;
+
     var words = search.value.toLowerCase().split(/\s+/);
-    var list  = radios[0].parentNode;
-    while (list !== picklist && !list.classList.contains("radio-container")) list = list.parentNode;
-    // Keep the size, otherwise the centered popup moves while typing
-    if (!list.style.minWidth) {
+    if (!sizeLocked) {
+      sizeLocked = true;
+      var list = radios[0].parentNode;
+      while (list !== picklist && !list.classList.contains("radio-container")) list = list.parentNode;
       list.style.boxSizing = "border-box";
       list.style.minWidth  = list.offsetWidth + "px";
-      list.style.minHeight = list.offsetHeight + "px";
-      list.appendChild(noMatch);
+      // Keep the height inside a centered popup so it does not jump while typing,
+      // capped to the viewport so long lists do not leave the buttons off-screen.
+      var modal = document.getElementById("modal");
+      if (modal && modal.contains(picklist)) {
+        var viewport    = window.innerHeight || document.documentElement.clientHeight;
+        var modalHeight = modal.scrollHeight || picklist.offsetHeight || list.offsetHeight;
+        var chrome      = Math.max(0, modalHeight - list.offsetHeight);
+        var maxHeight   = viewport ? Math.max(0, viewport - chrome) : list.offsetHeight;
+        var minHeight   = Math.min(list.offsetHeight, maxHeight);
+        if (minHeight > 0) list.style.minHeight = minHeight + "px";
+      }
+      if (noMatch) list.appendChild(noMatch);
     }
 
-    var first;
+    var first, hasMatch = false;
     for (var i = 0; i < radios.length; i++) {
       var label   = radios[i].nextElementSibling;
-      var text    = label.textContent.toLowerCase();
-      var isMatch = words.every(function(word) { return text.indexOf(word) !== -1 });
+      var isMatch = words.every(function(word) { return texts[i].indexOf(word) !== -1 });
       label.style.display = isMatch ? "" : "none";
       radios[i].checked   = false;
+      if (isMatch) hasMatch = true;
       if (!first && isSelectable(radios[i])) first = radios[i];
     }
     if (first) first.checked = true;
     updateTabStop(first);
-    noMatch.style.display = first ? "none" : "";
+    if (noMatch) noMatch.style.display = hasMatch ? "none" : "";
   }
 
   if (search) {
@@ -2020,7 +2040,8 @@ function enablePicklistNavigation() {
     // Without a match there is nothing to choose. Capture, to be ahead of the
     // handlers ITS adds to the command on WebGUI.
     picklist.addEventListener("click", function(event) {
-      if (hasSelection() || !picklist.querySelector(".main").contains(event.target)) return;
+      var main = picklist.querySelector(".main");
+      if (hasSelection() || !main || !main.contains(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
     }, true);
@@ -2137,8 +2158,12 @@ LinkHints.prototype.deployHintContainers = function() {
   //   <span class="pending">12</span><span>3</span>
   // </span>
   for (var i = 0, N = hintTargets.length; i < N; i++) {
-    // skip hidden fields
+    // skip hidden fields and picklist radios whose label was filtered out
     if (hintTargets[i].type === "hidden" || this.isDisabled(hintTargets[i])) {
+      continue;
+    }
+    if (hintTargets[i].type === "radio" && hintTargets[i].nextElementSibling
+      && hintTargets[i].nextElementSibling.style && hintTargets[i].nextElementSibling.style.display === "none") {
       continue;
     }
 

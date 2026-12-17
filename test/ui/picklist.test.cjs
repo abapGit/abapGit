@@ -224,10 +224,16 @@ test('the search selects the first match, so a hidden entry is never chosen', ()
   assert.equal(p.clicks(), 1);
 });
 
-test('the search skips disabled entries', () => {
+test('the search skips disabled entries and only shows no-match when nothing matches', () => {
   const p = picker([1], false, branches);
   p.type('ttyp');
   assert.equal(p.selected(), 2);
+  p.type('texts'); // only the disabled entry matches
+  assert.equal(p.selected(), -1);
+  assert.equal(p.noMatch.style.display, 'none');
+  assert.equal(p.key('Enter'), true);
+  p.main.click();
+  assert.equal(p.clicks(), 0);
 });
 
 for (const webgui of [false, true]) {
@@ -267,11 +273,46 @@ test('arrows move within the matches while the focus stays in the search', () =>
   assert.equal(p.clicks(), 1);
 });
 
-test('the list keeps its size while searching', () => {
+test('the list keeps its width, and its height inside a modal up to the viewport', () => {
+  // Full-page picklist: width stays fixed, height shrinks freely
+  const full = picker([], false, branches);
+  full.type('ttyp');
+  assert.equal(full.list.style.minWidth, '200px');
+  assert.equal(full.list.style.minHeight, undefined);
+
+  // Short modal: keeps full height while typing
+  const shortModal = picker([], false, branches);
+  shortModal.document.documentElement.clientHeight = 500;
+  const origGet = shortModal.document.getElementById;
+  shortModal.document.getElementById = id => id === 'modal'
+    ? { contains: () => true, scrollHeight: 200 } : origGet(id);
+  shortModal.type('ttyp');
+  shortModal.list.offsetHeight = 40;
+  shortModal.type('');
+  assert.equal(shortModal.list.style.minWidth, '200px');
+  assert.equal(shortModal.list.style.minHeight, '90px');
+
+  // Tall modal: caps minHeight so action buttons stay in the viewport
+  const tallModal = picker([], false, branches);
+  tallModal.document.documentElement.clientHeight = 500;
+  tallModal.list.offsetHeight = 1500;
+  const origTallGet = tallModal.document.getElementById;
+  tallModal.document.getElementById = id => id === 'modal'
+    ? { contains: () => true, scrollHeight: 1610 } : origTallGet(id);
+  tallModal.type('ttyp');
+  assert.equal(tallModal.list.style.minWidth, '200px');
+  assert.equal(tallModal.list.style.minHeight, '390px');
+});
+
+test('injected link-hint codes do not pollute search matching', () => {
   const p = picker([], false, branches);
-  p.type('ttyp');
-  p.list.offsetHeight = 40;
-  p.type('');
-  assert.equal(p.list.style.minWidth, '200px');
-  assert.equal(p.list.style.minHeight, '90px');
+  p.radios[0].nextElementSibling.textContent += '11';
+  assert.deepEqual(p.type('11'), []);
+});
+
+test('spurious input events with an unchanged query keep the current selection', () => {
+  const p = picker([], false, branches);
+  p.radios[2].checked = true;
+  p.search.input(); // e.g. IE11 firing input on focus/blur of a placeholder input
+  assert.equal(p.selected(), 2);
 });

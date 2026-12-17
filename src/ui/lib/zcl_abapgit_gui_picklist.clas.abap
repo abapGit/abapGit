@@ -156,13 +156,16 @@ CLASS zcl_abapgit_gui_picklist IMPLEMENTATION.
       lv_title = mv_title.
     ENDIF.
 
-    ro_form->freetext(
-      iv_name = 'search'
-      iv_text = render_search( lv_title ) ).
+    IF <lt_list> IS NOT INITIAL.
+      ro_form->freetext(
+        iv_name = 'search'
+        iv_text = render_search( lv_title ) ).
+      CLEAR lv_title.
+    ENDIF.
 
     ro_form->radio(
       iv_name          = c_radio_name
-      iv_label         = ''
+      iv_label         = lv_title
       iv_default_value = '1'
       iv_condense      = boolc( lines( <lt_list> ) <= 15 ) ).
 
