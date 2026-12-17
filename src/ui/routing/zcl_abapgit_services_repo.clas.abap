@@ -82,6 +82,7 @@ CLASS zcl_abapgit_services_repo DEFINITION
     CLASS-METHODS init_empty_remote
       IMPORTING
         !iv_url         TYPE string
+        !iv_package     TYPE devclass
       CHANGING
         !cv_branch_name TYPE string
       RAISING
@@ -421,6 +422,7 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
     init_empty_remote(
       EXPORTING
         iv_url         = is_repo_params-url
+        iv_package     = is_repo_params-package
       CHANGING
         cv_branch_name = lv_branch_name ).
 
@@ -537,6 +539,11 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
     IF is_remote_empty( iv_url ) = abap_false.
       RETURN.
     ENDIF.
+
+    " An empty remote cannot contain a package, fail before pushing an initial commit
+    check_package_exists(
+      iv_package = iv_package
+      it_remote  = lt_files ).
 
     IF cv_branch_name IS INITIAL.
       cv_branch_name = zif_abapgit_git_definitions=>c_git_branch-main.

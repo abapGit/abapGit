@@ -357,6 +357,7 @@ CLASS zcl_abapgit_gui_page_addonline IMPLEMENTATION.
     DATA ls_repo_params TYPE zif_abapgit_services_repo=>ty_repo_params.
     DATA li_new_repo    TYPE REF TO zif_abapgit_repo.
     DATA lv_package     TYPE devclass.
+    DATA lx_missing     TYPE REF TO zcx_abapgit_package_missing.
 
     mo_form_data = mo_form_util->normalize( ii_event->form_data( ) ).
 
@@ -409,8 +410,9 @@ CLASS zcl_abapgit_gui_page_addonline IMPLEMENTATION.
               li_new_repo = zcl_abapgit_services_repo=>new_online( ls_repo_params ).
               rs_handled-page  = zcl_abapgit_gui_page_repo_view=>create( li_new_repo->get_key( ) ).
               rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page_replacing.
-            CATCH zcx_abapgit_package_missing.
+            CATCH zcx_abapgit_package_missing INTO lx_missing.
               " Let the user create the package, then return to this form
+              MESSAGE lx_missing TYPE 'S'.
               rs_handled = open_create_package( ).
           ENDTRY.
         ELSE.
