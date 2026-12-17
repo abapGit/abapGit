@@ -163,23 +163,22 @@ CLASS zcl_abapgit_git_pack DEFINITION
       IMPORTING
         !iv_zpos         TYPE i
         !iv_expected     TYPE i
+        !iv_min          TYPE i
       EXPORTING
         !ev_ok           TYPE abap_bool
       CHANGING
         !cv_data         TYPE xstring
-        !cv_decompressed TYPE xstring
-        !cv_lower        TYPE i
-        !cv_upper        TYPE i .
+        !cv_decompressed TYPE xstring .
     CLASS-METHODS try_stream_end
       IMPORTING
-        !iv_data         TYPE xstring
         !iv_length       TYPE i
         !iv_expected     TYPE i
-        !iv_lower        TYPE i DEFAULT 1
+        !iv_stored       TYPE abap_bool DEFAULT abap_false
       EXPORTING
-        !ev_decompressed TYPE xstring
-        !ev_ended        TYPE abap_bool
-        !ev_exact        TYPE abap_bool .
+        !ev_ok           TYPE abap_bool
+      CHANGING
+        !cv_data         TYPE xstring
+        !cv_decompressed TYPE xstring .
     CLASS-METHODS find_zlib_end
       IMPORTING
         !iv_data         TYPE xstring
@@ -517,44 +516,17 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
           lv_size   TYPE i,
           lv_high   TYPE i,
           lv_limit  TYPE i,
-          lv_lower  TYPE i,
-          lv_upper  TYPE i,
+          lv_stored TYPE abap_bool,
           lv_search TYPE i,
           lv_zpos   TYPE i,
-          lv_span   TYPE i,
-          lv_exact  TYPE abap_bool,
-          lv_raw    TYPE xstring.
+          lv_span   TYPE i.
 
     ev_ok = abap_false.
-    lv_limit = xstrlen( cv_data ) - 24.
-    lv_upper = lv_limit.
-
-    IF iv_last = abap_true.
-      " Last object: <deflate stream><4-byte Adler-32><20-byte pack SHA-1>
-      IF lv_upper >= 2.
-        try_stream_end(
-          EXPORTING
-            iv_data         = cv_data
-            iv_length       = lv_upper
-            iv_expected     = iv_expected
-          IMPORTING
-            ev_decompressed = lv_raw
-            ev_exact        = lv_exact ).
-        IF lv_exact = abap_true.
-          cv_decompressed = lv_raw.
-          cv_data = cv_data+lv_upper.
-          ev_ok = abap_true.
-        ENDIF.
-      ENDIF.
+    lv_limit = xstrlen( cv_data ) - 24. " Adler-32 and pack SHA-1
+    IF lv_limit < 2.
       RETURN.
     ENDIF.
 
-    " RFC 1951 maximum DEFLATE compression ratio is 1032:1; use 1033 conservatively.
-    " lv_lower is the highest length known not to have ended the stream yet (at least 1).
-    lv_lower = iv_expected DIV 1033 - 1.
-    IF lv_lower < 1.
-      lv_lower = 1.
-    ENDIF.
     " Stored blocks are byte-aligned. Skip their payloads, which can contain arbitrary
     " header lookalikes. The kernel still validates LEN/NLEN when inflating the candidate.
     WHILE lv_pos <= lv_limit - 5.
@@ -571,14 +543,34 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
         RETURN.
       ENDIF.
       lv_pos = lv_pos + 3 + lv_size.
-      lv_lower = lv_pos - 1.
       IF lv_block BIT-AND lc_final <> lc_zero.
+        lv_stored = abap_true.
         EXIT.
       ENDIF.
     ENDWHILE.
 
-    " Earliest next zlib header is (lv_lower + 1) + 4 (Adler-32) + 1 (1-byte header).
-    lv_search = lv_lower + 6.
+    " A final stored block gives the exact end. For the last object the pack
+    " trailer gives a candidate, even when the stream contains Huffman blocks.
+    IF lv_stored = abap_true OR iv_last = abap_true.
+      IF lv_stored = abap_false.
+        lv_pos = lv_limit.
+      ENDIF.
+      try_stream_end(
+        EXPORTING
+          iv_length       = lv_pos
+          iv_expected     = iv_expected
+          iv_stored       = lv_stored
+        IMPORTING
+          ev_ok           = ev_ok
+        CHANGING
+          cv_data         = cv_data
+          cv_decompressed = cv_decompressed ).
+      RETURN.
+    ENDIF.
+
+    " At least two DEFLATE bytes follow any leading stored blocks. Then
+    " allow four bytes for Adler-32 and at least one for the next header.
+    lv_search = lv_pos + 7.
 
     " Most packs use the same compression level throughout.
     lv_other = c_zlib_hmm.
@@ -590,7 +582,7 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
     " Each hit has at most five possible header lengths for each of the two layouts.
     DO lc_max_hits TIMES.
       lv_span = lv_limit - lv_search.
-      IF lv_span < 2 OR lv_search - lv_upper > 29. " Adler-32 + varint + REF_DELTA base
+      IF lv_span < 2.
         RETURN.
       ENDIF.
       lv_zpos = -1.
@@ -610,14 +602,13 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
       try_header_at(
         EXPORTING
           iv_zpos         = lv_zpos
+          iv_min          = lv_pos + 2
           iv_expected     = iv_expected
         IMPORTING
           ev_ok           = ev_ok
         CHANGING
           cv_data         = cv_data
-          cv_decompressed = cv_decompressed
-          cv_lower        = lv_lower
-          cv_upper        = lv_upper ).
+          cv_decompressed = cv_decompressed ).
       IF ev_ok = abap_true.
         RETURN.
       ENDIF.
@@ -629,10 +620,6 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
 
   METHOD try_header_at.
 
-* Derive candidate stream ends preceding a zlib header at iv_zpos and test them in
-* ascending order: first REF_DELTA (20-byte base SHA-1 before iv_zpos, type 112), then
-* non-REF_DELTA (varint directly before iv_zpos, type 16..64).
-
     CONSTANTS: lc_msb       TYPE x LENGTH 1 VALUE '80',
                lc_type_mask TYPE x LENGTH 1 VALUE '70',
                lc_zero      TYPE x LENGTH 1 VALUE '00'.
@@ -641,74 +628,52 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
           lv_end_pos TYPE i,
           lv_pos     TYPE i,
           lv_prev    TYPE i,
-          lv_cand    TYPE i,
           lv_byte    TYPE x LENGTH 1,
-          lv_type    TYPE x LENGTH 1,
-          lv_ended   TYPE abap_bool,
-          lv_exact   TYPE abap_bool,
-          lv_raw     TYPE xstring.
+          lv_type    TYPE x LENGTH 1.
 
     ev_ok = abap_false.
 
+    " The size varint ends immediately before zlib, or before the 20-byte
+    " base SHA-1 for REF_DELTA. Only its last byte has the high bit clear.
     DO 2 TIMES.
       lv_ref = boolc( sy-index = 1 ).
+      lv_end_pos = iv_zpos - 1.
       IF lv_ref = abap_true.
-        lv_end_pos = iv_zpos - 21.
-      ELSE.
-        lv_end_pos = iv_zpos - 1.
+        lv_end_pos = lv_end_pos - 20.
       ENDIF.
-      IF lv_end_pos <= cv_lower + 4.
-        CONTINUE.
-      ENDIF.
-      lv_byte = cv_data+lv_end_pos(1).
-      IF lv_byte BIT-AND lc_msb <> lc_zero.
+      IF lv_end_pos < iv_min + 4 OR cv_data+lv_end_pos(1) BIT-AND lc_msb <> lc_zero.
         CONTINUE.
       ENDIF.
 
-      " Walk back over continuation bytes (MSB=1) so multi-byte headers are tested first
+      " Try the longest header first. A size byte can look like an object type.
       lv_pos = lv_end_pos.
-      WHILE lv_pos > cv_lower + 5 AND lv_end_pos - lv_pos < 4.
+      WHILE lv_pos > iv_min + 4 AND lv_end_pos - lv_pos < 4.
         lv_prev = lv_pos - 1.
-        lv_byte = cv_data+lv_prev(1).
-        IF lv_byte BIT-AND lc_msb = lc_zero.
+        IF cv_data+lv_prev(1) BIT-AND lc_msb = lc_zero.
           EXIT.
         ENDIF.
         lv_pos = lv_prev.
       ENDWHILE.
 
       WHILE lv_pos <= lv_end_pos.
-        lv_cand = lv_pos - 4.
         lv_byte = cv_data+lv_pos(1).
-        lv_pos = lv_pos + 1.
-        IF lv_cand > cv_upper.
-          EXIT.
-        ENDIF.
         lv_type = lv_byte BIT-AND lc_type_mask.
-        IF ( lv_ref = abap_true AND lv_type <> 112 )
-            OR ( lv_ref = abap_false AND ( lv_type < 16 OR lv_type > 64 ) ).
-          CONTINUE.
+        IF ( lv_ref = abap_true AND lv_type = 112 )
+            OR ( lv_ref = abap_false AND lv_type >= 16 AND lv_type <= 64 ).
+          try_stream_end(
+            EXPORTING
+              iv_length       = lv_pos - 4 " skip Adler-32
+              iv_expected     = iv_expected
+            IMPORTING
+              ev_ok           = ev_ok
+            CHANGING
+              cv_data         = cv_data
+              cv_decompressed = cv_decompressed ).
+          IF ev_ok = abap_true.
+            RETURN.
+          ENDIF.
         ENDIF.
-
-        try_stream_end(
-          EXPORTING
-            iv_data         = cv_data
-            iv_length       = lv_cand
-            iv_expected     = iv_expected
-            iv_lower        = cv_lower
-          IMPORTING
-            ev_decompressed = lv_raw
-            ev_ended        = lv_ended
-            ev_exact        = lv_exact ).
-        IF lv_exact = abap_true.
-          cv_decompressed = lv_raw.
-          cv_data = cv_data+lv_cand.
-          ev_ok = abap_true.
-          RETURN.
-        ELSEIF lv_ended = abap_false.
-          cv_lower = lv_cand.
-        ELSEIF lv_cand - 1 < cv_upper.
-          cv_upper = lv_cand - 1.
-        ENDIF.
+        lv_pos = lv_pos + 1.
       ENDWHILE.
     ENDDO.
 
@@ -716,41 +681,42 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
 
   METHOD try_stream_end.
 
-    DATA lv_dec_len TYPE i.
+    DATA: lv_prefix TYPE xstring,
+          lv_raw    TYPE xstring.
 
-    CLEAR ev_decompressed.
-    ev_ended = abap_false.
-    ev_exact = abap_false.
+    ev_ok = abap_false.
 
     " Both tails can supply the same missing bytes. Take the output from the
     " unpadded prefix and use the tails only to check the stream boundary.
+    lv_prefix = cv_data(iv_length).
     TRY.
         cl_abap_gzip=>decompress_binary(
           EXPORTING
-            gzip_in     = iv_data
-            gzip_in_len = iv_length
+            gzip_in = lv_prefix
           IMPORTING
-            raw_out     = ev_decompressed
-            raw_out_len = lv_dec_len ).
+            raw_out = lv_raw ).
       CATCH cx_sy_compression_error cx_sy_buffer_overflow.
         RETURN.
     ENDTRY.
-    IF lv_dec_len <> iv_expected
-        OR stream_ended_by( iv_data         = iv_data
-                            iv_length       = iv_length
-                            iv_decompressed = ev_decompressed ) = abap_false.
+    IF xstrlen( lv_raw ) <> iv_expected.
       RETURN.
     ENDIF.
 
-    ev_ended = abap_true.
-
-    " Verify the stream had not already ended one byte earlier (unless already proven via iv_lower)
-    IF iv_length - 1 <= iv_lower
-        OR stream_ended_by( iv_data         = iv_data
-                            iv_length       = iv_length - 1
-                            iv_decompressed = ev_decompressed ) = abap_false.
-      ev_exact = abap_true.
+    " Only an inferred boundary needs probing. The stream must end within
+    " the candidate prefix, but not within one byte less.
+    IF iv_stored = abap_false
+        AND ( stream_ended_by( iv_data         = cv_data
+                               iv_length       = iv_length
+                               iv_decompressed = lv_raw ) = abap_false
+           OR stream_ended_by( iv_data         = cv_data
+                               iv_length       = iv_length - 1
+                               iv_decompressed = lv_raw ) = abap_true ).
+      RETURN.
     ENDIF.
+
+    cv_data = cv_data+iv_length.
+    cv_decompressed = lv_raw.
+    ev_ok = abap_true.
 
   ENDMETHOD.
 
