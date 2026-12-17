@@ -1947,6 +1947,11 @@ function enableArrowListNavigation() {
   gKeyboard.on("keydown", gKeyboard.order.menus, new KeyNavigation().getHandler());
 }
 
+function isSelectableRadio(radio) {
+  var label = radio.nextElementSibling;
+  return !radio.disabled && !(label && label.style && label.style.display === "none");
+}
+
 // Picklists hide their radio buttons behind labels, so native radio keyboard
 // navigation cannot reach them. Move the checked state without clicking: a
 // selection must never submit the form until the user chooses it.
@@ -1982,13 +1987,9 @@ function enablePicklistNavigation() {
     texts.push(radios[t].nextElementSibling.textContent.toLowerCase());
   }
 
-  function isSelectable(radio) {
-    return !radio.disabled && radio.nextElementSibling.style.display !== "none";
-  }
-
   function hasSelection() {
     for (var i = 0; i < radios.length; i++) {
-      if (radios[i].checked && isSelectable(radios[i])) return true;
+      if (radios[i].checked && isSelectableRadio(radios[i])) return true;
     }
     return false;
   }
@@ -2027,7 +2028,7 @@ function enablePicklistNavigation() {
       label.style.display = isMatch ? "" : "none";
       radios[i].checked   = false;
       if (isMatch) hasMatch = true;
-      if (!first && isSelectable(radios[i])) first = radios[i];
+      if (!first && isSelectableRadio(radios[i])) first = radios[i];
     }
     if (first) first.checked = true;
     updateTabStop(first);
@@ -2037,25 +2038,25 @@ function enablePicklistNavigation() {
   if (search) {
     search.addEventListener("input", applySearch);
     if (initial) initial.nextElementSibling.focus();
-    // Without a match there is nothing to choose. Capture, to be ahead of the
-    // handlers ITS adds to the command on WebGUI.
-    picklist.addEventListener("click", function(event) {
-      var main = picklist.querySelector(".main");
-      if (hasSelection() || !main || !main.contains(event.target)) return;
-      event.preventDefault();
-      event.stopPropagation();
-    }, true);
   }
 
+  // Capture before the WebGUI command handler and for non-bubbling clicks
+  // from link hints. Enter acts on the focused label, so keep it in sync.
+  var main = picklist.querySelector(".main");
   picklist.addEventListener("click", function(event) {
+    if (search && main && main.contains(event.target) && !hasSelection()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     for (var i = 0; i < radios.length; i++) {
-      var label = radios[i].nextElementSibling;
-      if (!radios[i].disabled && (event.target === radios[i] || label.contains(event.target))) {
+      if (event.target === radios[i] && isSelectableRadio(radios[i])) {
         updateTabStop(radios[i]);
+        radios[i].nextElementSibling.focus();
         return;
       }
     }
-  });
+  }, true);
 
   gKeyboard.on("keydown", gKeyboard.order.page, function(event) {
     if (event.defaultPrevented || event.altKey || event.metaKey || event.shiftKey
@@ -2081,7 +2082,7 @@ function enablePicklistNavigation() {
     if (offset) {
       var enabled = [], selected = -1;
       for (var j = 0; j < radios.length; j++) {
-        if (!isSelectable(radios[j])) continue;
+        if (!isSelectableRadio(radios[j])) continue;
         if (radios[j].checked) selected = enabled.length;
         enabled.push(radios[j]);
       }
@@ -2162,8 +2163,7 @@ LinkHints.prototype.deployHintContainers = function() {
     if (hintTargets[i].type === "hidden" || this.isDisabled(hintTargets[i])) {
       continue;
     }
-    if (hintTargets[i].type === "radio" && hintTargets[i].nextElementSibling
-      && hintTargets[i].nextElementSibling.style && hintTargets[i].nextElementSibling.style.display === "none") {
+    if (hintTargets[i].type === "radio" && !isSelectableRadio(hintTargets[i])) {
       continue;
     }
 
@@ -3235,7 +3235,8 @@ function enumerateUiActions() {
     .forEach(function(input) {
       items.push({
         action: function() {
-          if (input.type === "button") {
+          // A direct form.submit() would bypass the picklist selection guard.
+          if (input.type === "button" || input === document.querySelector(".picklist .main")) {
             clickSapEvent(input);
           } else if (input.form.action.includes(input.formAction) || input.classList.contains("main")) {
             submitForm(input.form);
@@ -3251,8 +3252,9 @@ function enumerateUiActions() {
   [].slice.call(document.querySelectorAll("input[type='radio']"))
     .forEach(function(input) {
       items.push({
+        isAvailable: function() { return isSelectableRadio(input) },
         action: function() {
-          input.click();
+          if (isSelectableRadio(input)) input.click();
         },
         title: document.querySelector("label[for='" + input.id + "']").textContent
       });

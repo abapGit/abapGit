@@ -5,7 +5,18 @@ const loadUi = require('./load-ui.cjs');
 // With texts, the picklist has a search field and one entry per text
 function picker(disabled = [], webgui = false, texts = null) {
   const document = { activeElement: { nodeName: 'BODY' }, documentElement: { clientHeight: 100 }, addEventListener() {},
-    querySelector() { return picklist; },
+    createEvent() { return { initEvent(name, bubbles) { this.bubbles = bubbles; } }; },
+    querySelector(selector) {
+      if (selector === '.picklist .main') return main;
+      if (selector.startsWith('label')) return radios.find(r => selector.includes(r.id)).nextElementSibling;
+      return picklist;
+    },
+    querySelectorAll(selector) {
+      if (selector === "input[type='radio']") return radios;
+      if (selector.startsWith("input[type='submit']") && !webgui) return [main];
+      if (selector.startsWith('form a') && webgui) return [main];
+      return [];
+    },
     getElementById(id) {
       if (texts && id === 'picklist-search') return search;
       if (texts && id === 'picklist-no-match') return noMatch;
@@ -15,7 +26,11 @@ function picker(disabled = [], webgui = false, texts = null) {
   const search = { nodeName: 'INPUT', value: '', addEventListener(name, fn) { this[name] = fn; },
     focus() { document.activeElement = this; }, select() { this.selected = true; } };
   const list = { style: {}, offsetWidth: 200, offsetHeight: 90, appendChild() {}, classList: { contains: name => name === 'radio-container' } };
-  const main = { nodeName: webgui ? 'A' : 'INPUT', contains(element) { return element === main; },
+  const main = { type: webgui ? '' : 'submit', value: 'Choose', text: 'Choose', title: '', href: webgui ? '#' : undefined,
+    getAttribute(name) { return webgui && name === 'data-sapevent' ? 'choose' : null; },
+    form: { action: 'sapevent:choose', getAttribute(name) { return this[name]; }, submit() { clicks++; } },
+    formAction: 'sapevent:choose',
+    nodeName: webgui ? 'A' : 'INPUT', contains(element) { return element === main; },
     click() {
       const event = { target: main, preventDefault() { this.stopped = true; }, stopPropagation() {} };
       if (capture.click) capture.click(event);
@@ -26,7 +41,15 @@ function picker(disabled = [], webgui = false, texts = null) {
   const listeners = {};
   const radios = (texts || ['', '', '']).map((text, index) => {
     let checked = false;
-    const radio = { id: `radio${index}`, parentNode: list, disabled: disabled.includes(index),
+    const radio = { type: 'radio',
+      click() { this.dispatchEvent({ bubbles: true }); },
+      dispatchEvent(event) {
+        event.target = this;
+        if (capture.click) capture.click(event);
+        this.checked = true; // inline onclick on the rendered radio
+        if (event.bubbles && listeners.click) listeners.click(event);
+      },
+      id: `radio${index}`, parentNode: list, disabled: disabled.includes(index),
       get checked() { return checked; },
       set checked(value) {
         if (value) radios.forEach(other => { if (other !== radio) other.checked = false; });
@@ -37,7 +60,8 @@ function picker(disabled = [], webgui = false, texts = null) {
       getAttribute(name) { return name === 'for' ? radio.id : this.attrs[name]; },
       contains(element) { return element === this; },
       focus() { document.activeElement = this; },
-      click() { radio.checked = true; if (listeners.click) listeners.click({ target: this }); }, getBoundingClientRect() { return { top: 110, bottom: 120 }; },
+      click() { radio.click(); },
+      getBoundingClientRect() { return { top: 110, bottom: 120 }; },
       scrollIntoView() { scrolls++; } };
     return radio;
   });
@@ -316,3 +340,46 @@ test('spurious input events with an unchanged query keep the current selection',
   p.search.input(); // e.g. IE11 firing input on focus/blur of a placeholder input
   assert.equal(p.selected(), 2);
 });
+
+test('Enter confirms the radio selected by a non-bubbling link hint click', () => {
+  const p = picker([], false, branches);
+  p.radios[0].checked = true;
+  new p.context.LinkHints('f').hintActivate({ parent: p.radios[2] });
+  assert.equal(p.selected(), 2);
+  assert.equal(p.clicks(), 0);
+  assert.equal(p.document.activeElement, p.radios[2].nextElementSibling);
+  assert.equal(p.radios[2].nextElementSibling.getAttribute('tabindex'), '0');
+  p.key('Enter');
+  assert.equal(p.selected(), 2);
+  assert.equal(p.clicks(), 1);
+});
+
+test('palette radio commands follow the current search even after enumeration', () => {
+  const p = picker([], false, branches);
+  const [, main, perf, fix] = p.context.enumerateUiActions();
+  p.type('ttyp');
+  assert.equal(main.isAvailable(), false);
+  assert.equal(perf.isAvailable(), true);
+  main.action();
+  assert.equal(p.selected(), 1);
+  fix.action();
+  assert.equal(p.selected(), 2);
+  assert.equal(p.document.activeElement, p.radios[2].nextElementSibling);
+  p.type('');
+  assert.equal(main.isAvailable(), true);
+});
+
+for (const webgui of [false, true]) {
+  test(`palette Choose respects the selection guard (webgui=${webgui})`, () => {
+    const p = picker([], webgui, branches);
+    const choose = p.context.enumerateUiActions().find(cmd => cmd.title.trim() === 'Choose');
+    p.type('no results');
+    choose.action();
+    assert.equal(p.clicks(), 0);
+    p.context.gSapeventNavPending = false;
+    p.type('ttyp');
+    choose.action();
+    assert.equal(p.clicks(), 1);
+    assert.equal(p.context.gSapeventNavPending, true);
+  });
+}
