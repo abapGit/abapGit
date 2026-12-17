@@ -282,6 +282,10 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
         RAISING zcx_abapgit_exception,
       pack_two_tails_same_data FOR TESTING
         RAISING zcx_abapgit_exception,
+      pack_two_tails_wrong_data FOR TESTING
+        RAISING zcx_abapgit_exception,
+      encode_stale_adler32 FOR TESTING
+        RAISING zcx_abapgit_exception,
       pack_foreign_zlib_two FOR TESTING
         RAISING zcx_abapgit_exception,
       pack_embedded_zlib_header FOR TESTING
@@ -356,6 +360,60 @@ CLASS ltcl_pack IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       exp = '18608636db760a3ee9a39ecb2138558f7879110c'
       act = ls_result-sha1 ).
+
+  ENDMETHOD.
+
+  METHOD pack_two_tails_wrong_data.
+
+    " Two blobs. At byte 39 of the first DEFLATE stream both 16-byte tails
+    " supply 128 extra a's. The result has the right size but the wrong contents.
+    " Accepting this cut makes 77 look like a REF_DELTA header for the second blob.
+    CONSTANTS: lc_pack1 TYPE x LENGTH 40
+                 VALUE '5041434B0000000200000002B30C789C15C10109000000C3A0ACBE7F8871DDB66DDBB66DDBB66DDB',
+               lc_pack2 TYPE x LENGTH 40
+                 VALUE 'B66DDBB66DDBB66DDBB66DDBB66D1B0000000077DBB66DDB0600000000000000000001788E4A3137',
+               lc_pack3 TYPE x LENGTH 35
+                 VALUE '789C4B4C4A4E494D4B07000ADB02BD34A0E5A22CE690053CB2816E8DCCB72866D661E7'.
+
+    DATA: lv_pack   TYPE xstring,
+          lt_result TYPE zif_abapgit_definitions=>ty_objects_tt,
+          ls_result LIKE LINE OF lt_result.
+
+    CONCATENATE lc_pack1 lc_pack2 lc_pack3 INTO lv_pack IN BYTE MODE.
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = 2
+      act = lines( lt_result ) ).
+    READ TABLE lt_result INTO ls_result INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      exp = '2796bcbb0db93519820ff42c37feb3ba7d2b95bb'
+      act = ls_result-sha1 ).
+    READ TABLE lt_result INTO ls_result INDEX 2.
+    cl_abap_unit_assert=>assert_equals(
+      exp = 'dda6eb4b7b86af8aea969498003937b7c8aa46be'
+      act = ls_result-sha1 ).
+
+  ENDMETHOD.
+
+  METHOD encode_stale_adler32.
+
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          ls_object  LIKE LINE OF lt_objects,
+          lv_pack    TYPE xstring,
+          lv_offset  TYPE i,
+          lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32.
+
+    ls_object = object_blob( zcl_abapgit_convert=>string_to_xstring_utf8( 'blob' ) ).
+    ls_object-adler32 = 'FFFFFFFF'.
+    APPEND ls_object TO lt_objects.
+
+    lv_pack = zcl_abapgit_git_pack=>encode( lt_objects ).
+    lv_offset = xstrlen( lv_pack ) - 24.
+    lv_adler32 = lv_pack+lv_offset(4).
+    cl_abap_unit_assert=>assert_equals(
+      exp = zcl_abapgit_hash=>adler32( ls_object-data )
+      act = lv_adler32 ).
 
   ENDMETHOD.
 

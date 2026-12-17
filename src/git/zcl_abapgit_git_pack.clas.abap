@@ -716,19 +716,19 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
 
   METHOD try_stream_end.
 
-    DATA: lv_prefix  TYPE xstring,
-          lv_dec_len TYPE i.
+    DATA lv_dec_len TYPE i.
 
     CLEAR ev_decompressed.
     ev_ended = abap_false.
     ev_exact = abap_false.
 
-    " First inflate with the 16-byte one tail (rejects truncated fixed-Huffman streams fastest)
-    CONCATENATE iv_data(iv_length) c_tail_ones INTO lv_prefix IN BYTE MODE.
+    " Both tails can supply the same missing bytes. Take the output from the
+    " unpadded prefix and use the tails only to check the stream boundary.
     TRY.
         cl_abap_gzip=>decompress_binary(
           EXPORTING
-            gzip_in     = lv_prefix
+            gzip_in     = iv_data
+            gzip_in_len = iv_length
           IMPORTING
             raw_out     = ev_decompressed
             raw_out_len = lv_dec_len ).
@@ -736,10 +736,9 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
         RETURN.
     ENDTRY.
     IF lv_dec_len <> iv_expected
-        OR inflates_to( iv_data         = iv_data
-                        iv_length       = iv_length
-                        iv_tail         = c_tail_zeros
-                        iv_decompressed = ev_decompressed ) = abap_false.
+        OR stream_ended_by( iv_data         = iv_data
+                            iv_length       = iv_length
+                            iv_decompressed = ev_decompressed ) = abap_false.
       RETURN.
     ENDIF.
 
@@ -867,11 +866,8 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
 
       CONCATENATE rv_data c_zlib lv_compressed INTO rv_data IN BYTE MODE.
 
-      IF NOT <ls_object>-adler32 IS INITIAL.
-        lv_adler32 = <ls_object>-adler32.
-      ELSE.
-        lv_adler32 = zcl_abapgit_hash=>adler32( <ls_object>-data ).
-      ENDIF.
+      " A checksum read from an incoming pack may not have been verified.
+      lv_adler32 = zcl_abapgit_hash=>adler32( <ls_object>-data ).
       CONCATENATE rv_data lv_adler32 INTO rv_data IN BYTE MODE.
 
     ENDLOOP.
