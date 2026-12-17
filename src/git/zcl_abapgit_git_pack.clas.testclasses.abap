@@ -290,7 +290,13 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
         RAISING zcx_abapgit_exception,
       pack_ref_delta_zlib_in_sha FOR TESTING
         RAISING zcx_abapgit_exception,
-      pack_multi_edge_cases FOR TESTING
+      pack_embedded_stream FOR TESTING
+        RAISING zcx_abapgit_exception,
+      pack_multi_eob FOR TESTING
+        RAISING zcx_abapgit_exception,
+      pack_multi_two_tails FOR TESTING
+        RAISING zcx_abapgit_exception,
+      pack_multi_adler_msb FOR TESTING
         RAISING zcx_abapgit_exception,
       sort_tree1 FOR TESTING,
       sort_tree2 FOR TESTING.
@@ -498,10 +504,8 @@ CLASS ltcl_pack IMPLEMENTATION.
   METHOD pack_ref_delta_zlib_in_sha.
 
     " Object 1 ('decoy-17714') has SHA-1 06bd4295785a1779025926789c2587e4f32ef864, which
-    " contains a decoy non-REF_DELTA header + zlib header + valid BTYPE (26 789C 25) inside
-    " Object 2's 20-byte REF_DELTA base SHA-1. The speculative fast path accepts the decoy
-    " on Object 1, fails on Object 2, backtracks to Object 1's verified fallback, and then
-    " decodes the REF_DELTA cleanly.
+    " contains a decoy non-REF_DELTA header + zlib header + valid BTYPE (26 789C 25).
+    " The DEFLATE stream already ended before this candidate.
     CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
                lc_zlib        TYPE x LENGTH 2  VALUE '789C',
                lc_delta_ins   TYPE x LENGTH 3  VALUE '0B0505'.
@@ -560,21 +564,49 @@ CLASS ltcl_pack IMPLEMENTATION.
 
   ENDMETHOD.
 
-  METHOD pack_multi_edge_cases.
+  METHOD pack_embedded_stream.
 
-    " Exercise the multi-object fast path (iv_last = abap_false) on three edge cases:
-    " 1. 7801-only pack where Object 1 has an EOB-only last byte (00) overlapping Adler-32
-    " 2. Dynamic-Huffman stream from pack_two_tails_same_data followed by another object
-    " 3. Object 1 whose Adler-32 ends with B0 (MSB=1, blob type 48) before Object 2's header
+    " The stored payload contains a complete fake blob header and DEFLATE stream for X.
+    " Padding a short prefix with FF also produces the declared length of the first blob.
+    CONSTANTS: lc_header TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
+               lc_first  TYPE x LENGTH 13 VALUE '6162630000000031789C8B0000',
+               lc_second TYPE x LENGTH 1 VALUE '59',
+               lc_mixed  TYPE x LENGTH 2 VALUE '0204'.
+
+    DATA: lv_pack    TYPE xstring,
+          lv_data    TYPE xstring,
+          lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  LIKE lt_objects.
+
+    lv_pack = lc_header.
+    lv_data = lc_first.
+    append_stored_blob(
+      EXPORTING iv_data    = lv_data
+      CHANGING  cv_pack    = lv_pack
+                ct_objects = lt_objects ).
+    lv_data = lc_second.
+    append_stored_blob(
+      EXPORTING iv_data    = lv_data
+      CHANGING  cv_pack    = lv_pack
+                ct_objects = lt_objects ).
+    " Prefix the stored block with an empty fixed-Huffman block so the header
+    " search must reject the decoy even when it cannot skip stored blocks.
+    CONCATENATE lv_pack(15) lc_mixed lv_pack+16 INTO lv_pack IN BYTE MODE.
+    finalize_pack( CHANGING cv_pack = lv_pack ).
+
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+    cl_abap_unit_assert=>assert_equals(
+      exp = lt_objects
+      act = lt_result ).
+
+  ENDMETHOD.
+
+  METHOD pack_multi_eob.
+
     CONSTANTS: lc_pack_two TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
                lc_zlib_01  TYPE x LENGTH 2  VALUE '7801',
                lc_eob_obj  TYPE x LENGTH 48
-                 VALUE 'B82578010B63A00310543276094D2BE790D4B2F689CDAB17503472A683AD082B18114C3AB2FCFE8F5CB0020000000000',
-               lc_two_obj1 TYPE x LENGTH 32
-                 VALUE 'B308789C15C10109000000C3A0ACBE7F8871DDB66DDBB66DDBB66DDBB66DDBB6',
-               lc_two_obj2 TYPE x LENGTH 24
-                 VALUE '6DDBB66DDBB66DDBB66D1B000000000000000001E66031E5',
-               lc_af       TYPE x LENGTH 1  VALUE 'AF'.
+                 VALUE 'B82578010B63A00310543276094D2BE790D4B2F689CDAB17503472A683AD082B18114C3AB2FCFE8F5CB0020000000000'.
 
     DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
           lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
@@ -582,7 +614,7 @@ CLASS ltcl_pack IMPLEMENTATION.
           lv_data    TYPE xstring,
           lv_pack    TYPE xstring.
 
-    " 1. 7801-only pack with EOB-only last byte on Object 1
+    " 7801-only pack with EOB-only last byte on Object 1
     lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'Second 7801 object' ).
     CONCATENATE lc_pack_two lc_eob_obj INTO lv_pack IN BYTE MODE.
     append_stored_blob(
@@ -606,8 +638,23 @@ CLASS ltcl_pack IMPLEMENTATION.
       exp = lv_data
       act = ls_result-data ).
 
-    " 2. pack_two_tails_same_data stream as Object 1 of a 2-object pack
-    CLEAR lt_objects.
+  ENDMETHOD.
+
+  METHOD pack_multi_two_tails.
+
+    CONSTANTS: lc_pack_two TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
+               lc_two_obj1 TYPE x LENGTH 32
+                 VALUE 'B308789C15C10109000000C3A0ACBE7F8871DDB66DDBB66DDBB66DDBB66DDBB6',
+               lc_two_obj2 TYPE x LENGTH 24
+                 VALUE '6DDBB66DDBB66DDBB66D1B000000000000000001E66031E5'.
+
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+          ls_result  LIKE LINE OF lt_result,
+          lv_data    TYPE xstring,
+          lv_pack    TYPE xstring.
+
+    " pack_two_tails_same_data stream as Object 1 of a 2-object pack
     lv_data = zcl_abapgit_convert=>string_to_xstring_utf8( 'Second object after two-tails' ).
     CONCATENATE lc_pack_two lc_two_obj1 lc_two_obj2 INTO lv_pack IN BYTE MODE.
     append_stored_blob(
@@ -630,8 +677,19 @@ CLASS ltcl_pack IMPLEMENTATION.
       exp = lv_data
       act = ls_result-data ).
 
-    " 3. Adler-32 of 0xAF is 00B000B0 (last byte B0 has MSB=1 and blob type 48)
-    CLEAR lt_objects.
+  ENDMETHOD.
+
+  METHOD pack_multi_adler_msb.
+
+    CONSTANTS: lc_pack_two TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
+               lc_af       TYPE x LENGTH 1  VALUE 'AF'.
+
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lv_data    TYPE xstring,
+          lv_pack    TYPE xstring.
+
+    " Adler-32 of 0xAF is 00B000B0 (last byte B0 has MSB=1 and blob type 48)
     lv_pack = lc_pack_two.
     lv_data = lc_af.
     append_stored_blob(
@@ -1378,12 +1436,17 @@ CLASS ltcl_get_length DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS 
       test
         IMPORTING
           iv_data     TYPE xstring
-          iv_expected TYPE i,
+          iv_expected TYPE i
+        RAISING zcx_abapgit_exception,
       test_data_advances
         IMPORTING
           iv_data              TYPE xstring
           iv_expected_length   TYPE i
-          iv_expected_data_len TYPE i,
+          iv_expected_data_len TYPE i
+        RAISING zcx_abapgit_exception,
+      length_max FOR TESTING RAISING zcx_abapgit_exception,
+      length_overflow FOR TESTING,
+      length_truncated FOR TESTING,
       length_0 FOR TESTING RAISING zcx_abapgit_exception,
       length_1 FOR TESTING RAISING zcx_abapgit_exception,
       length_10 FOR TESTING RAISING zcx_abapgit_exception,
@@ -1450,6 +1513,38 @@ CLASS ltcl_get_length IMPLEMENTATION.
       act = xstrlen( lv_data )
       exp = iv_expected_data_len
       msg = |Data pointer did not advance correctly| ).
+
+  ENDMETHOD.
+
+  METHOD length_max.
+
+    test(
+      iv_data     = '8FFFFFFF3F'
+      iv_expected = 2147483647 ).
+
+  ENDMETHOD.
+
+  METHOD length_overflow.
+
+    TRY.
+        test(
+          iv_data     = '8080808040'
+          iv_expected = 0 ).
+        cl_abap_unit_assert=>fail( ).
+      CATCH zcx_abapgit_exception ##NO_HANDLER.
+    ENDTRY.
+
+  ENDMETHOD.
+
+  METHOD length_truncated.
+
+    TRY.
+        test(
+          iv_data     = '80'
+          iv_expected = 0 ).
+        cl_abap_unit_assert=>fail( ).
+      CATCH zcx_abapgit_exception ##NO_HANDLER.
+    ENDTRY.
 
   ENDMETHOD.
 
