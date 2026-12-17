@@ -2,21 +2,37 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const loadUi = require('./load-ui.cjs');
 
-function picker(disabled = [], webgui = false) {
+// With texts, the picklist has a search field and one entry per text
+function picker(disabled = [], webgui = false, texts = null) {
   const document = { activeElement: { nodeName: 'BODY' }, documentElement: { clientHeight: 100 }, addEventListener() {},
     querySelector() { return picklist; },
-    getElementById(id) { return radios.find(radio => radio.id === id) || null; } };
+    getElementById(id) {
+      if (texts && id === 'picklist-search') return search;
+      if (texts && id === 'picklist-no-match') return noMatch;
+      return radios.find(radio => radio.id === id) || null;
+    } };
+  const noMatch = { style: { display: 'none' } };
+  const search = { nodeName: 'INPUT', value: '', addEventListener(name, fn) { this[name] = fn; },
+    focus() { document.activeElement = this; }, select() { this.selected = true; } };
+  const list = { style: {}, offsetWidth: 200, offsetHeight: 90, appendChild() {}, classList: { contains: name => name === 'radio-container' } };
+  const main = { nodeName: webgui ? 'A' : 'INPUT', contains(element) { return element === main; },
+    click() {
+      const event = { target: main, preventDefault() { this.stopped = true; }, stopPropagation() {} };
+      if (capture.click) capture.click(event);
+      if (!event.stopped) clicks++;
+    } };
+  const capture = {};
   let clicks = 0, scrolls = 0;
   const listeners = {};
-  const radios = [0, 1, 2].map(index => {
+  const radios = (texts || ['', '', '']).map((text, index) => {
     let checked = false;
-    const radio = { id: `radio${index}`, disabled: disabled.includes(index),
+    const radio = { id: `radio${index}`, parentNode: list, disabled: disabled.includes(index),
       get checked() { return checked; },
       set checked(value) {
         if (value) radios.forEach(other => { if (other !== radio) other.checked = false; });
         checked = value;
       } };
-    radio.nextElementSibling = { nodeName: 'LABEL',
+    radio.nextElementSibling = { nodeName: 'LABEL', textContent: text, style: {},
       attrs: {}, setAttribute(name, value) { this.attrs[name] = value; },
       getAttribute(name) { return name === 'for' ? radio.id : this.attrs[name]; },
       contains(element) { return element === this; },
@@ -25,12 +41,12 @@ function picker(disabled = [], webgui = false) {
       scrollIntoView() { scrolls++; } };
     return radio;
   });
-  const picklist = { addEventListener(name, fn) { listeners[name] = fn; },
+  const picklist = { addEventListener(name, fn, useCapture) { (useCapture ? capture : listeners)[name] = fn; },
     querySelectorAll() { return radios; },
-    contains(element) { return radios.some(radio => radio.nextElementSibling === element); },
+    contains(element) { return element === search || radios.some(radio => radio.nextElementSibling === element); },
     querySelector(selector) {
       if (selector === '.main' || !webgui && selector === 'input[type="submit"].main') {
-        return { nodeName: webgui ? 'A' : 'INPUT', click() { clicks++; } };
+        return main;
       }
       return null;
     } };
@@ -43,7 +59,14 @@ function picker(disabled = [], webgui = false) {
       preventDefault() { this.defaultPrevented = prevented = true; } });
     return prevented;
   }
-  return { radios, document, context, key, clicks: () => clicks, scrolls: () => scrolls,
+  function type(text) {
+    search.focus();
+    search.value = text;
+    search.input();
+    return radios.filter(radio => radio.nextElementSibling.style.display !== 'none')
+      .map(radio => radio.nextElementSibling.textContent);
+  }
+  return { radios, document, context, key, type, search, noMatch, main, list, clicks: () => clicks, scrolls: () => scrolls,
     selected: () => radios.findIndex(radio => radio.checked) };
 }
 
@@ -157,4 +180,98 @@ test('the list has one Tab stop that follows mouse and arrow selection', () => {
 test('disabled entries are never Tab stops', () => {
   const p = picker([0]);
   assert.deepEqual(p.radios.map(radio => radio.nextElementSibling.getAttribute('tabindex')), ['-1', '0', '-1']);
+});
+
+const branches = ['main (HEAD)', 'perf/ttyp-texts', 'fix/ttyp-perf', 'feat/Search', '+ create new ...'];
+
+test('the search shows entries containing all words in any order and case', () => {
+  const p = picker([], false, branches);
+  assert.deepEqual(p.type('TTYP perf'), ['perf/ttyp-texts', 'fix/ttyp-perf']);
+  assert.deepEqual(p.type('search'), ['feat/Search']);
+  assert.deepEqual(p.type(' create '), ['+ create new ...']);
+  assert.deepEqual(p.type('tyx'), []); // not fuzzy, unlike the command palette
+  assert.deepEqual(p.type(''), branches);
+});
+
+test('the first entry has the focus and Ctrl+F goes to the search', () => {
+  const p = picker([0], false, branches);
+  assert.equal(p.document.activeElement, p.radios[1].nextElementSibling);
+  assert.equal(p.key('f'), false);
+  assert.equal(p.key('f', { ctrlKey: true, altKey: true }), false); // AltGr
+  assert.equal(p.key('g', { ctrlKey: true }), false);
+  assert.equal(p.document.activeElement, p.radios[1].nextElementSibling);
+  for (const key of ['f', 'F']) { // F with Caps Lock
+    p.radios[1].nextElementSibling.focus();
+    assert.equal(p.key(key, { ctrlKey: true }), true);
+    assert.equal(p.document.activeElement, p.search);
+  }
+  assert.equal(p.search.selected, true);
+});
+
+test('Ctrl+F is left alone while the command palette is open', () => {
+  const p = picker([], false, branches);
+  p.context.CommandPalette.isVisible = () => true;
+  assert.equal(p.key('f', { ctrlKey: true }), false);
+});
+
+test('the search selects the first match, so a hidden entry is never chosen', () => {
+  const p = picker([], false, branches);
+  p.radios[0].checked = true;
+  p.type('ttyp');
+  assert.equal(p.selected(), 1);
+  assert.deepEqual(p.radios.map(radio => radio.nextElementSibling.getAttribute('tabindex')), ['-1', '0', '-1', '-1', '-1']);
+  p.main.click();
+  assert.equal(p.clicks(), 1);
+});
+
+test('the search skips disabled entries', () => {
+  const p = picker([1], false, branches);
+  p.type('ttyp');
+  assert.equal(p.selected(), 2);
+});
+
+for (const webgui of [false, true]) {
+  test(`without a match neither Enter nor the main command choose anything (webgui=${webgui})`, () => {
+    const p = picker([], webgui, branches);
+    p.radios[0].checked = true;
+    p.type('nothing like that');
+    assert.equal(p.selected(), -1);
+    assert.equal(p.noMatch.style.display, '');
+    assert.equal(p.key('Enter'), true); // no implicit form submit either
+    p.main.click();
+    assert.equal(p.clicks(), 0);
+    p.type('main');
+    assert.equal(p.noMatch.style.display, 'none');
+    p.key('Enter');
+    assert.equal(p.clicks(), 1);
+  });
+}
+
+test('arrows move within the matches while the focus stays in the search', () => {
+  const p = picker([], false, branches);
+  p.radios[0].checked = true;
+  p.type('e');
+  assert.equal(p.selected(), 0); // (HEAD)
+  p.type('ttyp');
+  p.key('ArrowDown');
+  assert.equal(p.selected(), 2);
+  p.key('ArrowDown');
+  assert.equal(p.selected(), 2);
+  p.key('ArrowUp'); p.key('ArrowUp');
+  assert.equal(p.selected(), 1);
+  assert.equal(p.document.activeElement, p.search);
+  assert.equal(p.key(' '), false); // typed as text
+  assert.equal(p.key('Enter'), true);
+  assert.equal(p.clicks(), 1);
+  p.key('Enter', { repeat: true });
+  assert.equal(p.clicks(), 1);
+});
+
+test('the list keeps its size while searching', () => {
+  const p = picker([], false, branches);
+  p.type('ttyp');
+  p.list.offsetHeight = 40;
+  p.type('');
+  assert.equal(p.list.style.minWidth, '200px');
+  assert.equal(p.list.style.minHeight, '90px');
 });

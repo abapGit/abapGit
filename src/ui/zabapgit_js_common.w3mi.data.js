@@ -1950,6 +1950,8 @@ function enableArrowListNavigation() {
 // Picklists hide their radio buttons behind labels, so native radio keyboard
 // navigation cannot reach them. Move the checked state without clicking: a
 // selection must never submit the form until the user chooses it.
+// The selected entry has the focus, Ctrl+F goes to the search field. That one
+// keeps the focus while the arrow keys move the selection.
 // eslint-disable-next-line no-unused-vars
 function enablePicklistNavigation() {
   var picklist = document.querySelector(".picklist");
@@ -1970,6 +1972,60 @@ function enablePicklistNavigation() {
   }
   updateTabStop(initial);
 
+  var search  = document.getElementById("picklist-search");
+  var noMatch = document.getElementById("picklist-no-match");
+
+  function isSelectable(radio) {
+    return !radio.disabled && radio.nextElementSibling.style.display !== "none";
+  }
+
+  function hasSelection() {
+    for (var i = 0; i < radios.length; i++) {
+      if (radios[i].checked && isSelectable(radios[i])) return true;
+    }
+    return false;
+  }
+
+  // Show the entries containing all words of the search, in any order. The first
+  // one gets selected: an entry which is not visible must never be chosen.
+  function applySearch() {
+    var words = search.value.toLowerCase().split(/\s+/);
+    var list  = radios[0].parentNode;
+    while (list !== picklist && !list.classList.contains("radio-container")) list = list.parentNode;
+    // Keep the size, otherwise the centered popup moves while typing
+    if (!list.style.minWidth) {
+      list.style.boxSizing = "border-box";
+      list.style.minWidth  = list.offsetWidth + "px";
+      list.style.minHeight = list.offsetHeight + "px";
+      list.appendChild(noMatch);
+    }
+
+    var first;
+    for (var i = 0; i < radios.length; i++) {
+      var label   = radios[i].nextElementSibling;
+      var text    = label.textContent.toLowerCase();
+      var isMatch = words.every(function(word) { return text.indexOf(word) !== -1 });
+      label.style.display = isMatch ? "" : "none";
+      radios[i].checked   = false;
+      if (!first && isSelectable(radios[i])) first = radios[i];
+    }
+    if (first) first.checked = true;
+    updateTabStop(first);
+    noMatch.style.display = first ? "none" : "";
+  }
+
+  if (search) {
+    search.addEventListener("input", applySearch);
+    if (initial) initial.nextElementSibling.focus();
+    // Without a match there is nothing to choose. Capture, to be ahead of the
+    // handlers ITS adds to the command on WebGUI.
+    picklist.addEventListener("click", function(event) {
+      if (hasSelection() || !picklist.querySelector(".main").contains(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+  }
+
   picklist.addEventListener("click", function(event) {
     for (var i = 0; i < radios.length; i++) {
       var label = radios[i].nextElementSibling;
@@ -1981,21 +2037,30 @@ function enablePicklistNavigation() {
   });
 
   gKeyboard.on("keydown", gKeyboard.order.page, function(event) {
-    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
+    if (event.defaultPrevented || event.altKey || event.metaKey || event.shiftKey
       || CommandPalette.isVisible()) return;
     var active = document.activeElement;
     var modal = document.getElementById("modal");
     if (modal && !modal.contains(picklist)) return;
+    if (event.ctrlKey) {
+      if (search && (event.key === "f" || event.key === "F")) {
+        event.preventDefault(); // instead of the search of the browser
+        search.focus();
+        search.select();
+      }
+      return;
+    }
     // In-page picklists may open while the focus is still on the page behind
     // them. Editing fields and other controls keep their own keys.
-    if (gKeyboard.isTakenByField(active, true) || active && active.nodeName === "BUTTON") return;
+    var isSearching = Boolean(search) && active === search;
+    if (!isSearching && gKeyboard.isTakenByField(active, true) || active && active.nodeName === "BUTTON") return;
     if (active && active.nodeName !== "BODY" && !picklist.contains(active) && !modal) return;
 
     var offset = gKeyboard.getVerticalArrow(event);
     if (offset) {
       var enabled = [], selected = -1;
       for (var j = 0; j < radios.length; j++) {
-        if (radios[j].disabled) continue;
+        if (!isSelectable(radios[j])) continue;
         if (radios[j].checked) selected = enabled.length;
         enabled.push(radios[j]);
       }
@@ -2006,9 +2071,12 @@ function enablePicklistNavigation() {
       radio.checked = true;
       updateTabStop(radio);
       var label = radio.nextElementSibling;
-      label.focus();
+      if (!isSearching) label.focus(); // stay in the search field to continue typing
       scrollRowIntoView(label);
       event.preventDefault();
+    } else if (event.key === "Enter" && isSearching) {
+      event.preventDefault();
+      if (!event.repeat && hasSelection()) picklist.querySelector(".main").click();
     } else if (event.key === "Enter" && active && active.nodeName === "LABEL") {
       // Tab can focus a label without selecting its radio first.
       var focusedRadio = document.getElementById(active.getAttribute("for"));
