@@ -2472,7 +2472,7 @@ function Hotkeys(oKeyMap) {
     var action = this.oKeyMap[sKey];
 
     // add a tooltip/title with the hotkey, currently only sapevents are supported
-    findSapEventElements(action).forEach(function(elAnchor) {
+    findHotkeyElements(action).forEach(function(elAnchor) {
       elAnchor.title = elAnchor.title + " [" + Hotkeys.formatKeyForDisplay(sKey) + "]";
     });
 
@@ -2509,7 +2509,8 @@ function Hotkeys(oKeyMap) {
       // getdata the element carries (e.g. "...?key=<repo>").
       var elSapEvent = findSapEventElement(action);
       if (elSapEvent) {
-        clickSapEvent(elSapEvent);
+        // An action hidden for the selected repository must not run by hotkey either
+        if (isActionLinkEnabled(elSapEvent)) clickSapEvent(elSapEvent);
         oEvent.preventDefault();
         return;
       }
@@ -2517,6 +2518,16 @@ function Hotkeys(oKeyMap) {
     };
 
   }.bind(this));
+}
+
+// The elements which get the hotkey as tooltip. An action link of the repository
+// overview acts on the selected repository, so links with the same action in the
+// table rows (e.g. the branch name) are not what the hotkey triggers.
+function findHotkeyElements(action) {
+  var elements = findSapEventElements(action);
+  var target   = findSapEventElement(action);
+  if (!target || !target.classList.contains("action_link")) return elements;
+  return elements.filter(function(el) { return el.classList.contains("action_link") });
 }
 
 Hotkeys.prototype.showHotkeys = function() {
