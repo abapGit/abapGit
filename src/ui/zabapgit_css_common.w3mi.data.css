@@ -1519,6 +1519,10 @@ table.unit_tests {
 .dialog .radio-container input[type="radio"]:checked + label {
   border: 1px solid transparent;
 }
+#picklist-no-match {
+  font-size: 90%;
+  padding: 3px 8px;
+}
 .dialog .radio-container label:hover {
   background-color: rgba(0, 0, 0, 0.1);
 }
