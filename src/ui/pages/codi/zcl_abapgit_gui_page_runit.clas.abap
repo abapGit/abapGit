@@ -45,12 +45,12 @@ CLASS zcl_abapgit_gui_page_runit DEFINITION
         VALUE(rv_html) TYPE string.
     METHODS has_visible_methods
       IMPORTING
-        !it_methods TYPE zif_abapgit_aunit_runner=>ty_methods_tt
+        !it_methods       TYPE zif_abapgit_aunit_runner=>ty_methods_tt
       RETURNING
         VALUE(rv_visible) TYPE abap_bool.
     METHODS has_visible_classes
       IMPORTING
-        !it_classes TYPE zif_abapgit_aunit_runner=>ty_classes_tt
+        !it_classes       TYPE zif_abapgit_aunit_runner=>ty_classes_tt
       RETURNING
         VALUE(rv_visible) TYPE abap_bool.
 
@@ -171,11 +171,7 @@ CLASS zcl_abapgit_gui_page_runit IMPLEMENTATION.
         mv_result_available = abap_true.
         rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
       WHEN c_actions-toggle_hide_passed.
-        IF mv_hide_passed = abap_true.
-          mv_hide_passed = abap_false.
-        ELSE.
-          mv_hide_passed = abap_true.
-        ENDIF.
+        mv_hide_passed = boolc( mv_hide_passed = abap_false ).
         rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
       WHEN OTHERS.
         ASSERT 1 = 1.
