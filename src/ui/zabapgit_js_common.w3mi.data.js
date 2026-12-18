@@ -1947,9 +1947,16 @@ function enableArrowListNavigation() {
   gKeyboard.on("keydown", gKeyboard.order.menus, new KeyNavigation().getHandler());
 }
 
+function isSelectableRadio(radio) {
+  var label = radio.nextElementSibling;
+  return !radio.disabled && !(label && label.style && label.style.display === "none");
+}
+
 // Picklists hide their radio buttons behind labels, so native radio keyboard
 // navigation cannot reach them. Move the checked state without clicking: a
 // selection must never submit the form until the user chooses it.
+// The selected entry has the focus, Ctrl+F goes to the search field. That one
+// keeps the focus while the arrow keys move the selection.
 // eslint-disable-next-line no-unused-vars
 function enablePicklistNavigation() {
   var picklist = document.querySelector(".picklist");
@@ -1970,32 +1977,112 @@ function enablePicklistNavigation() {
   }
   updateTabStop(initial);
 
-  picklist.addEventListener("click", function(event) {
+  var search     = document.getElementById("picklist-search");
+  var noMatch    = document.getElementById("picklist-no-match");
+  var lastQuery  = search ? search.value : "";
+  var sizeLocked = false;
+  // Snapshot the label texts before link hints can append hint codes into them
+  var texts = [];
+  for (var t = 0; t < radios.length; t++) {
+    texts.push(radios[t].nextElementSibling.textContent.toLowerCase());
+  }
+
+  function hasSelection() {
     for (var i = 0; i < radios.length; i++) {
-      var label = radios[i].nextElementSibling;
-      if (!radios[i].disabled && (event.target === radios[i] || label.contains(event.target))) {
+      if (radios[i].checked && isSelectableRadio(radios[i])) return true;
+    }
+    return false;
+  }
+
+  // Show the entries containing all words of the search, in any order. The first
+  // one gets selected: an entry which is not visible must never be chosen.
+  function applySearch() {
+    if (search.value === lastQuery) return;
+    lastQuery = search.value;
+
+    var words = search.value.toLowerCase().split(/\s+/);
+    if (!sizeLocked) {
+      sizeLocked = true;
+      var list = radios[0].parentNode;
+      while (list !== picklist && !list.classList.contains("radio-container")) list = list.parentNode;
+      list.style.boxSizing = "border-box";
+      list.style.minWidth  = list.offsetWidth + "px";
+      // Keep the height inside a centered popup so it does not jump while typing,
+      // capped to the viewport so long lists do not leave the buttons off-screen.
+      var modal = document.getElementById("modal");
+      if (modal && modal.contains(picklist)) {
+        var viewport    = window.innerHeight || document.documentElement.clientHeight;
+        var modalHeight = modal.scrollHeight || picklist.offsetHeight || list.offsetHeight;
+        var chrome      = Math.max(0, modalHeight - list.offsetHeight);
+        var maxHeight   = viewport ? Math.max(0, viewport - chrome) : list.offsetHeight;
+        var minHeight   = Math.min(list.offsetHeight, maxHeight);
+        if (minHeight > 0) list.style.minHeight = minHeight + "px";
+      }
+      if (noMatch) list.appendChild(noMatch);
+    }
+
+    var first, hasMatch = false;
+    for (var i = 0; i < radios.length; i++) {
+      var label   = radios[i].nextElementSibling;
+      var isMatch = words.every(function(word) { return texts[i].indexOf(word) !== -1 });
+      label.style.display = isMatch ? "" : "none";
+      radios[i].checked   = false;
+      if (isMatch) hasMatch = true;
+      if (!first && isSelectableRadio(radios[i])) first = radios[i];
+    }
+    if (first) first.checked = true;
+    updateTabStop(first);
+    if (noMatch) noMatch.style.display = hasMatch ? "none" : "";
+  }
+
+  if (search) {
+    search.addEventListener("input", applySearch);
+    if (initial) initial.nextElementSibling.focus();
+  }
+
+  // Capture before the WebGUI command handler and for non-bubbling clicks
+  // from link hints. Enter acts on the focused label, so keep it in sync.
+  var main = picklist.querySelector(".main");
+  picklist.addEventListener("click", function(event) {
+    if (search && main && main.contains(event.target) && !hasSelection()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    for (var i = 0; i < radios.length; i++) {
+      if (event.target === radios[i] && isSelectableRadio(radios[i])) {
         updateTabStop(radios[i]);
+        radios[i].nextElementSibling.focus();
         return;
       }
     }
-  });
+  }, true);
 
   gKeyboard.on("keydown", gKeyboard.order.page, function(event) {
-    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
+    if (event.defaultPrevented || event.altKey || event.metaKey || event.shiftKey
       || CommandPalette.isVisible()) return;
     var active = document.activeElement;
     var modal = document.getElementById("modal");
     if (modal && !modal.contains(picklist)) return;
+    if (event.ctrlKey) {
+      if (search && (event.key === "f" || event.key === "F")) {
+        event.preventDefault(); // instead of the search of the browser
+        search.focus();
+        search.select();
+      }
+      return;
+    }
     // In-page picklists may open while the focus is still on the page behind
     // them. Editing fields and other controls keep their own keys.
-    if (gKeyboard.isTakenByField(active, true) || active && active.nodeName === "BUTTON") return;
+    var isSearching = Boolean(search) && active === search;
+    if (!isSearching && gKeyboard.isTakenByField(active, true) || active && active.nodeName === "BUTTON") return;
     if (active && active.nodeName !== "BODY" && !picklist.contains(active) && !modal) return;
 
     var offset = gKeyboard.getVerticalArrow(event);
     if (offset) {
       var enabled = [], selected = -1;
       for (var j = 0; j < radios.length; j++) {
-        if (radios[j].disabled) continue;
+        if (!isSelectableRadio(radios[j])) continue;
         if (radios[j].checked) selected = enabled.length;
         enabled.push(radios[j]);
       }
@@ -2006,9 +2093,12 @@ function enablePicklistNavigation() {
       radio.checked = true;
       updateTabStop(radio);
       var label = radio.nextElementSibling;
-      label.focus();
+      if (!isSearching) label.focus(); // stay in the search field to continue typing
       scrollRowIntoView(label);
       event.preventDefault();
+    } else if (event.key === "Enter" && isSearching) {
+      event.preventDefault();
+      if (!event.repeat && hasSelection()) picklist.querySelector(".main").click();
     } else if (event.key === "Enter" && active && active.nodeName === "LABEL") {
       // Tab can focus a label without selecting its radio first.
       var focusedRadio = document.getElementById(active.getAttribute("for"));
@@ -2069,8 +2159,11 @@ LinkHints.prototype.deployHintContainers = function() {
   //   <span class="pending">12</span><span>3</span>
   // </span>
   for (var i = 0, N = hintTargets.length; i < N; i++) {
-    // skip hidden fields
+    // skip hidden fields and picklist radios whose label was filtered out
     if (hintTargets[i].type === "hidden" || this.isDisabled(hintTargets[i])) {
+      continue;
+    }
+    if (hintTargets[i].type === "radio" && !isSelectableRadio(hintTargets[i])) {
       continue;
     }
 
@@ -3153,7 +3246,8 @@ function enumerateUiActions() {
     .forEach(function(input) {
       items.push({
         action: function() {
-          if (input.type === "button") {
+          // A direct form.submit() would bypass the picklist selection guard.
+          if (input.type === "button" || input === document.querySelector(".picklist .main")) {
             clickSapEvent(input);
           } else if (input.form.action.includes(input.formAction) || input.classList.contains("main")) {
             submitForm(input.form);
@@ -3169,8 +3263,9 @@ function enumerateUiActions() {
   [].slice.call(document.querySelectorAll("input[type='radio']"))
     .forEach(function(input) {
       items.push({
+        isAvailable: function() { return isSelectableRadio(input) },
         action: function() {
-          input.click();
+          if (isSelectableRadio(input)) input.click();
         },
         title: document.querySelector("label[for='" + input.id + "']").textContent
       });
