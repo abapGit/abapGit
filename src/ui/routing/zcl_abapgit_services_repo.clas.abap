@@ -82,6 +82,7 @@ CLASS zcl_abapgit_services_repo DEFINITION
     CLASS-METHODS init_empty_remote
       IMPORTING
         !iv_url         TYPE string
+        !iv_package     TYPE devclass
       CHANGING
         !cv_branch_name TYPE string
       RAISING
@@ -272,10 +273,10 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
         WITH KEY file
         COMPONENTS filename = zcl_abapgit_filename_logic=>c_package_file.
       IF sy-subrc <> 0.
-        " If not, give error
-        zcx_abapgit_exception=>raise(
-          iv_text     = |Package { iv_package } does not exist and there's no package included in the repository|
-          iv_longtext = 'Either select an existing package, create a new one, or add a package to the repository' ).
+        " If not, give error (caller can offer to create the package)
+        RAISE EXCEPTION TYPE zcx_abapgit_package_missing
+          EXPORTING
+            iv_package = iv_package.
       ENDIF.
     ENDIF.
 
@@ -421,6 +422,7 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
     init_empty_remote(
       EXPORTING
         iv_url         = is_repo_params-url
+        iv_package     = is_repo_params-package
       CHANGING
         cv_branch_name = lv_branch_name ).
 
@@ -537,6 +539,11 @@ CLASS zcl_abapgit_services_repo IMPLEMENTATION.
     IF is_remote_empty( iv_url ) = abap_false.
       RETURN.
     ENDIF.
+
+    " An empty remote cannot contain a package, fail before pushing an initial commit
+    check_package_exists(
+      iv_package = iv_package
+      it_remote  = lt_files ).
 
     IF cv_branch_name IS INITIAL.
       cv_branch_name = zif_abapgit_git_definitions=>c_git_branch-main.
