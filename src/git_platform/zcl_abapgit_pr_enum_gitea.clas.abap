@@ -124,11 +124,6 @@ CLASS zcl_abapgit_pr_enum_gitea IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD zif_abapgit_pr_enum_provider~create_initial_branch.
-    zcx_abapgit_exception=>raise( 'Not implemented for Gitea' ).
-  ENDMETHOD.
-
-
   METHOD zif_abapgit_pr_enum_provider~create_repository.
     zcx_abapgit_exception=>raise( 'Not implemented for Gitea' ).
   ENDMETHOD.

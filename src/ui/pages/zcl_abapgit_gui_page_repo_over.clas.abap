@@ -561,6 +561,12 @@ CLASS zcl_abapgit_gui_page_repo_over IMPLEMENTATION.
     CREATE OBJECT lo_toolbar_more_sub EXPORTING iv_id = 'toolbar-ovp-more_sub'.
 
     lo_toolbar_more_sub->add(
+      iv_txt      = |Switch Branch|
+      iv_act      = |{ zif_abapgit_definitions=>c_action-git_branch_switch }{ lv_dummy_key_param }|
+      iv_class    = |{ lc_action_class } { lc_online_class }|
+      iv_li_class = |{ lc_action_class }| ).
+
+    lo_toolbar_more_sub->add(
       iv_txt      = |Export by Transport|
       iv_act      = |{ zif_abapgit_definitions=>c_action-zip_export_transport }{ lv_dummy_key_param }|
       iv_class    = |{ lc_action_class } { lc_offline_class }|
@@ -1072,6 +1078,11 @@ CLASS zcl_abapgit_gui_page_repo_over IMPLEMENTATION.
     ls_hotkey_action-description = |Patch My Changes|.
     ls_hotkey_action-action = zif_abapgit_definitions=>c_action-go_patch_me.
     ls_hotkey_action-hotkey = |m|.
+    INSERT ls_hotkey_action INTO TABLE rt_hotkey_actions.
+
+    ls_hotkey_action-description = |Switch Branch|.
+    ls_hotkey_action-action = zif_abapgit_definitions=>c_action-git_branch_switch.
+    ls_hotkey_action-hotkey = |b|.
     INSERT ls_hotkey_action INTO TABLE rt_hotkey_actions.
 
     ls_hotkey_action-description = |Refresh|.
