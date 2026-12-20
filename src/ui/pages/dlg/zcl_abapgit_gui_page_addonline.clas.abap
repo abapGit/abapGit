@@ -412,7 +412,7 @@ CLASS zcl_abapgit_gui_page_addonline IMPLEMENTATION.
               rs_handled-state = zcl_abapgit_gui=>c_event_state-new_page_replacing.
             CATCH zcx_abapgit_package_missing INTO lx_missing.
               " Let the user create the package, then return to this form
-              MESSAGE lx_missing TYPE 'S'.
+              MESSAGE lx_missing TYPE 'S' DISPLAY LIKE 'E'.
               rs_handled = open_create_package( ).
           ENDTRY.
         ELSE.
