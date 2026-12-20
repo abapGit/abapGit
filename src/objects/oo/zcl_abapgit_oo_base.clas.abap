@@ -248,8 +248,9 @@ CLASS ZCL_ABAPGIT_OO_BASE IMPLEMENTATION.
 
 
   METHOD zif_abapgit_oo_object_fnc~read_superclass.
-    SELECT SINGLE refclsname FROM vseoextend INTO rv_superclass
-      WHERE clsname = iv_classname.
+    SELECT SINGLE refclsname FROM seometarel INTO rv_superclass
+      WHERE clsname = iv_classname
+        AND reltype = '2'.
   ENDMETHOD.
 
 
