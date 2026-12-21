@@ -53,37 +53,13 @@ CLASS zcl_abapgit_oo_base DEFINITION
   PRIVATE SECTION.
     TYPES:
       ty_clsnames TYPE HASHED TABLE OF seoclsname WITH UNIQUE KEY table_line,
-      ty_clsname_std_tt TYPE STANDARD TABLE OF seoclsname WITH DEFAULT KEY,
       ty_prognames TYPE HASHED TABLE OF progname WITH UNIQUE KEY table_line,
-      BEGIN OF ty_cs_cache_row,
-        clsname            TYPE seoclsname,
-        no_of_method_impls TYPE i,
-      END OF ty_cs_cache_row,
-      ty_cs_cache_tt TYPE HASHED TABLE OF ty_cs_cache_row WITH UNIQUE KEY clsname,
-      BEGIN OF ty_tmdir_row,
-        classname  TYPE seoclsname,
-        methodindx TYPE n LENGTH 5,
-      END OF ty_tmdir_row,
-      ty_tmdir_tt TYPE STANDARD TABLE OF ty_tmdir_row WITH DEFAULT KEY,
-      BEGIN OF ty_reposrc_ts,
+      BEGIN OF ty_include,
         progname TYPE progname,
         udat     TYPE d,
         utime    TYPE t,
-      END OF ty_reposrc_ts,
-      ty_reposrc_ts_tt TYPE STANDARD TABLE OF ty_reposrc_ts WITH DEFAULT KEY,
-      BEGIN OF ty_cs_state,
-        clsname    TYPE seoclsname,
-        has_cs     TYPE abap_bool,
-        cs_udat    TYPE d,
-        cs_utime   TYPE t,
-        max_udat   TYPE d,
-        max_utime  TYPE t,
-        sec_found  TYPE i,
-        cm_found   TYPE i,
-        method_cnt TYPE i,
-        invalid    TYPE abap_bool,
-      END OF ty_cs_state,
-      ty_cs_state_tt TYPE HASHED TABLE OF ty_cs_state WITH UNIQUE KEY clsname,
+      END OF ty_include,
+      ty_includes TYPE SORTED TABLE OF ty_include WITH UNIQUE KEY progname,
       BEGIN OF ty_d010tinf,
         prog     TYPE progname,
         language TYPE spras,
@@ -125,9 +101,6 @@ CLASS zcl_abapgit_oo_base DEFINITION
       ty_subcotx_tt TYPE SORTED TABLE OF ty_subcotx WITH UNIQUE KEY clsname cmpname sconame langu.
 
     CONSTANTS c_docu_state_active TYPE dokstate VALUE 'A'. " See include SDOC_CONSTANTS
-    CONSTANTS c_base36 TYPE c LENGTH 36 VALUE '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'.
-    CONSTANTS c_max_method_index TYPE i VALUE 46655.
-
     CLASS-DATA gv_preloaded TYPE abap_bool.
     CLASS-DATA gt_preloaded_clas TYPE ty_clsnames.
     CLASS-DATA gt_preloaded_cs_valid TYPE ty_clsnames.
@@ -143,95 +116,20 @@ CLASS zcl_abapgit_oo_base DEFINITION
 
     DATA mv_skip_test_classes TYPE abap_bool .
 
-    CLASS-METHODS build_local_include_name
+    CLASS-METHODS preload_includes.
+    CLASS-METHODS is_cs_current
       IMPORTING
-        !iv_clsname       TYPE seoclsname
-        !iv_type          TYPE seop_include_ext_app
+        iv_cs_name      TYPE progname
+        iv_method_count TYPE i
+        it_includes     TYPE ty_includes
       RETURNING
-        VALUE(rv_program) TYPE progname.
-    CLASS-METHODS build_cs_include_name
-      IMPORTING
-        !iv_clsname       TYPE seoclsname
-        !iv_suffix        TYPE clike
-      RETURNING
-        VALUE(rv_program) TYPE progname.
-    CLASS-METHODS build_method_include_name
-      IMPORTING
-        !iv_clsname       TYPE seoclsname
-        !iv_method_index  TYPE i
-      RETURNING
-        VALUE(rv_program) TYPE progname.
-    CLASS-METHODS evaluate_cs_valid
-      IMPORTING
-        !it_clas        TYPE ty_clsname_std_tt
-        !it_tmdir       TYPE ty_tmdir_tt
-        !it_cs_cache    TYPE ty_cs_cache_tt
-        !it_reposrc     TYPE ty_reposrc_ts_tt
-      RETURNING
-        VALUE(rt_valid) TYPE ty_clsnames.
-    CLASS-METHODS preload_cs_valid
-      IMPORTING
-        !it_clas TYPE ty_clsname_std_tt.
+        VALUE(rv_valid) TYPE abap_bool.
 
 ENDCLASS.
 
 
 
 CLASS ZCL_ABAPGIT_OO_BASE IMPLEMENTATION.
-
-
-  METHOD build_cs_include_name.
-
-    DATA lv_root TYPE c LENGTH 30.
-
-    lv_root = iv_clsname.
-    OVERLAY lv_root WITH '=============================='.
-    CONCATENATE lv_root iv_suffix INTO rv_program.
-
-  ENDMETHOD.
-
-
-  METHOD build_local_include_name.
-
-    DATA ls_include TYPE progstruc.
-
-    ls_include-rootname  = iv_clsname.
-    OVERLAY ls_include-rootname WITH '=============================='.
-    ls_include-categorya = iv_type(1).
-    ls_include-codea     = iv_type+1(4).
-
-    rv_program = ls_include.
-
-  ENDMETHOD.
-
-
-  METHOD build_method_include_name.
-
-    DATA: lv_code   TYPE c LENGTH 3,
-          lv_suffix TYPE c LENGTH 5,
-          lv_quot   TYPE i,
-          lv_rem    TYPE i.
-
-    IF iv_method_index < 1 OR iv_method_index > c_max_method_index.
-      RETURN.
-    ENDIF.
-
-    lv_quot = iv_method_index.
-    lv_rem = lv_quot MOD 36.
-    lv_code+2(1) = c_base36+lv_rem(1).
-    lv_quot = lv_quot DIV 36.
-    lv_rem = lv_quot MOD 36.
-    lv_code+1(1) = c_base36+lv_rem(1).
-    lv_quot = lv_quot DIV 36.
-    lv_rem = lv_quot MOD 36.
-    lv_code+0(1) = c_base36+lv_rem(1).
-
-    CONCATENATE 'CM' lv_code INTO lv_suffix.
-    rv_program = build_cs_include_name(
-      iv_clsname = iv_clsname
-      iv_suffix  = lv_suffix ).
-
-  ENDMETHOD.
 
 
   METHOD clear_preload.
@@ -252,85 +150,35 @@ CLASS ZCL_ABAPGIT_OO_BASE IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD evaluate_cs_valid.
+  METHOD is_cs_current.
 
-    DATA: lt_states TYPE ty_cs_state_tt,
-          ls_state  TYPE ty_cs_state,
-          lv_cls    TYPE seoclsname,
-          lv_suf    TYPE c LENGTH 2,
-          lv_ts_ok  TYPE abap_bool.
+    DATA lv_methods TYPE i.
+    DATA lv_sections TYPE i.
+    FIELD-SYMBOLS <ls_cs> TYPE ty_include.
+    FIELD-SYMBOLS <ls_include> TYPE ty_include.
 
-    FIELD-SYMBOLS: <ls_tmdir> TYPE ty_tmdir_row,
-                   <ls_rsrc>  TYPE ty_reposrc_ts,
-                   <ls_state> TYPE ty_cs_state,
-                   <ls_cache> TYPE ty_cs_cache_row.
+    READ TABLE it_includes ASSIGNING <ls_cs> WITH TABLE KEY progname = iv_cs_name.
+    IF sy-subrc <> 0 OR <ls_cs>-udat IS INITIAL.
+      RETURN.
+    ENDIF.
 
-    LOOP AT it_clas INTO lv_cls.
-      CLEAR ls_state.
-      ls_state-clsname = lv_cls.
-      INSERT ls_state INTO TABLE lt_states.
-    ENDLOOP.
-
-    LOOP AT it_tmdir ASSIGNING <ls_tmdir>.
-      READ TABLE lt_states ASSIGNING <ls_state> WITH TABLE KEY clsname = <ls_tmdir>-classname.
-      IF sy-subrc <> 0.
-        CONTINUE.
-      ENDIF.
-      IF <ls_tmdir>-methodindx < 1 OR <ls_tmdir>-methodindx > c_max_method_index.
-        <ls_state>-invalid = abap_true.
+    " Like CL_OO_CLIF_SOURCE_HELPER, consider all active CM* includes, even outside TMDIR.
+    LOOP AT it_includes ASSIGNING <ls_include> WHERE progname(30) = iv_cs_name(30).
+      IF <ls_include>-progname+30(2) = 'CM'.
+        lv_methods = lv_methods + 1.
+      ELSEIF <ls_include>-progname+30 = 'CU' OR <ls_include>-progname+30 = 'CO'
+          OR <ls_include>-progname+30 = 'CI'.
+        lv_sections = lv_sections + 1.
       ELSE.
-        <ls_state>-method_cnt = <ls_state>-method_cnt + 1.
+        CONTINUE.
+      ENDIF.
+      IF <ls_include>-udat IS INITIAL OR <ls_include>-udat > <ls_cs>-udat
+          OR ( <ls_include>-udat = <ls_cs>-udat AND <ls_include>-utime > <ls_cs>-utime ).
+        RETURN.
       ENDIF.
     ENDLOOP.
 
-    LOOP AT it_reposrc ASSIGNING <ls_rsrc>.
-      IF strlen( <ls_rsrc>-progname ) < 32.
-        CONTINUE.
-      ENDIF.
-      lv_suf = <ls_rsrc>-progname+30(2).
-      lv_cls = <ls_rsrc>-progname(30).
-      REPLACE ALL OCCURRENCES OF '=' IN lv_cls WITH ''.
-      READ TABLE lt_states ASSIGNING <ls_state> WITH TABLE KEY clsname = lv_cls.
-      IF sy-subrc <> 0.
-        CONTINUE.
-      ENDIF.
-      IF lv_suf = 'CS'.
-        IF <ls_rsrc>-udat IS NOT INITIAL.
-          <ls_state>-has_cs   = abap_true.
-          <ls_state>-cs_udat  = <ls_rsrc>-udat.
-          <ls_state>-cs_utime = <ls_rsrc>-utime.
-        ENDIF.
-      ELSEIF lv_suf = 'CU' OR lv_suf = 'CO' OR lv_suf = 'CI' OR lv_suf = 'CM'.
-        IF lv_suf = 'CM'.
-          <ls_state>-cm_found = <ls_state>-cm_found + 1.
-        ELSE.
-          <ls_state>-sec_found = <ls_state>-sec_found + 1.
-        ENDIF.
-        IF <ls_rsrc>-udat IS NOT INITIAL AND
-            ( <ls_rsrc>-udat > <ls_state>-max_udat OR
-              ( <ls_rsrc>-udat = <ls_state>-max_udat AND <ls_rsrc>-utime > <ls_state>-max_utime ) ).
-          <ls_state>-max_udat  = <ls_rsrc>-udat.
-          <ls_state>-max_utime = <ls_rsrc>-utime.
-        ENDIF.
-      ENDIF.
-    ENDLOOP.
-
-    LOOP AT lt_states ASSIGNING <ls_state>.
-      IF <ls_state>-invalid = abap_true OR <ls_state>-has_cs = abap_false OR
-          <ls_state>-sec_found <> 3 OR <ls_state>-cm_found <> <ls_state>-method_cnt.
-        CONTINUE.
-      ENDIF.
-      READ TABLE it_cs_cache ASSIGNING <ls_cache> WITH TABLE KEY clsname = <ls_state>-clsname.
-      IF sy-subrc <> 0 OR <ls_cache>-no_of_method_impls < 0 OR
-          <ls_cache>-no_of_method_impls <> <ls_state>-method_cnt.
-        CONTINUE.
-      ENDIF.
-      lv_ts_ok = boolc( <ls_state>-cs_udat > <ls_state>-max_udat OR
-        ( <ls_state>-cs_udat = <ls_state>-max_udat AND <ls_state>-cs_utime >= <ls_state>-max_utime ) ).
-      IF lv_ts_ok = abap_true.
-        INSERT <ls_state>-clsname INTO TABLE rt_valid.
-      ENDIF.
-    ENDLOOP.
+    rv_valid = boolc( lv_sections = 3 AND lv_methods = iv_method_count ).
 
   ENDMETHOD.
 
@@ -349,85 +197,74 @@ CLASS ZCL_ABAPGIT_OO_BASE IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD preload_cs_valid.
+  METHOD preload_includes.
 
-    DATA: lt_cs_cache     TYPE ty_cs_cache_tt,
-          lt_cached_clas  TYPE ty_clsname_std_tt,
-          lt_tmdir        TYPE ty_tmdir_tt,
-          lt_exact        TYPE STANDARD TABLE OF progname WITH DEFAULT KEY,
-          lt_reposrc      TYPE ty_reposrc_ts_tt,
-          lv_clsname      TYPE seoclsname,
-          lv_program      TYPE progname,
-          lv_method_index TYPE i,
-          lv_cache_table  TYPE c LENGTH 12 VALUE 'SEO_CS_CACHE'.
+    TYPES: BEGIN OF ty_count,
+             clsname TYPE seoclsname,
+             methods TYPE i,
+           END OF ty_count.
 
-    FIELD-SYMBOLS: <ls_cs_cache> TYPE ty_cs_cache_row,
-                   <ls_tmdir>    TYPE ty_tmdir_row.
+    DATA: lt_classes   TYPE RANGE OF seoclsname,
+          ls_class     LIKE LINE OF lt_classes,
+          lt_programs  TYPE RANGE OF progname,
+          ls_program   LIKE LINE OF lt_programs,
+          lt_includes  TYPE ty_includes,
+          lt_cache     TYPE HASHED TABLE OF ty_count WITH UNIQUE KEY clsname,
+          ls_cache     TYPE ty_count,
+          lt_counts    TYPE HASHED TABLE OF ty_count WITH UNIQUE KEY clsname,
+          ls_count     TYPE ty_count,
+          lv_cs_name   TYPE progname,
+          lv_cache_tab TYPE tabname VALUE 'SEO_CS_CACHE'.
 
-    IF it_clas IS INITIAL.
+    FIELD-SYMBOLS <ls_include> TYPE ty_include.
+
+    IF gt_preloaded_clas IS INITIAL.
       RETURN.
     ENDIF.
 
+    " One C* range per class covers both local includes and CS dependencies.
+    ls_program-sign = 'I'.
+    ls_program-option = 'CP'.
+    ls_class-sign = 'I'.
+    ls_class-option = 'EQ'.
+    LOOP AT gt_preloaded_clas INTO ls_class-low.
+      APPEND ls_class TO lt_classes.
+      lv_cs_name = cl_oo_classname_service=>get_cs_name( ls_class-low ).
+      CONCATENATE lv_cs_name(31) '*' INTO ls_program-low.
+      APPEND ls_program TO lt_programs.
+    ENDLOOP.
+
+    SELECT progname udat utime FROM reposrc INTO TABLE lt_includes
+      WHERE progname IN lt_programs AND r3state = 'A'. "#EC CI_SUBRC
+    LOOP AT lt_includes ASSIGNING <ls_include> WHERE progname+30(2) = 'CC'.
+      INSERT <ls_include>-progname INTO TABLE gt_preloaded_includes.
+    ENDLOOP.
+
+    " Older releases without the CS cache still benefit from local include preloading.
     TRY.
-        SELECT clsname no_of_method_impls
-          FROM (lv_cache_table)
-          INTO TABLE lt_cs_cache
-          FOR ALL ENTRIES IN it_clas
-          WHERE clsname = it_clas-table_line. "#EC CI_SUBRC
+        SELECT clsname no_of_method_impls FROM (lv_cache_tab) INTO TABLE lt_cache
+          WHERE clsname IN lt_classes. "#EC CI_SUBRC
       CATCH cx_sy_dynamic_osql_semantics cx_sy_open_sql_db.
         RETURN.
     ENDTRY.
-
-    IF lt_cs_cache IS INITIAL.
+    IF lt_cache IS INITIAL.
       RETURN.
     ENDIF.
 
-    LOOP AT lt_cs_cache ASSIGNING <ls_cs_cache>.
-      APPEND <ls_cs_cache>-clsname TO lt_cached_clas.
-    ENDLOOP.
+    SELECT classname COUNT( * ) FROM tmdir BYPASSING BUFFER INTO TABLE lt_counts
+      WHERE classname IN lt_classes AND methodindx <> 0
+      GROUP BY classname. "#EC CI_SUBRC
 
-    SELECT classname methodindx
-      FROM tmdir BYPASSING BUFFER
-      INTO TABLE lt_tmdir
-      FOR ALL ENTRIES IN lt_cached_clas
-      WHERE classname  = lt_cached_clas-table_line
-        AND methodindx <> 0. "#EC CI_SUBRC
-
-    LOOP AT lt_cached_clas INTO lv_clsname.
-      APPEND build_cs_include_name( iv_clsname = lv_clsname
-                                    iv_suffix  = 'CS' ) TO lt_exact.
-      APPEND build_cs_include_name( iv_clsname = lv_clsname
-                                    iv_suffix  = 'CU' ) TO lt_exact.
-      APPEND build_cs_include_name( iv_clsname = lv_clsname
-                                    iv_suffix  = 'CO' ) TO lt_exact.
-      APPEND build_cs_include_name( iv_clsname = lv_clsname
-                                    iv_suffix  = 'CI' ) TO lt_exact.
-    ENDLOOP.
-
-    LOOP AT lt_tmdir ASSIGNING <ls_tmdir>.
-      lv_method_index = <ls_tmdir>-methodindx.
-      lv_program = build_method_include_name(
-        iv_clsname      = <ls_tmdir>-classname
-        iv_method_index = lv_method_index ).
-      IF lv_program IS NOT INITIAL.
-        APPEND lv_program TO lt_exact.
+    LOOP AT lt_cache INTO ls_cache.
+      CLEAR ls_count.
+      READ TABLE lt_counts INTO ls_count WITH TABLE KEY clsname = ls_cache-clsname.
+      IF ls_count-methods = ls_cache-methods AND is_cs_current(
+          iv_cs_name      = cl_oo_classname_service=>get_cs_name( ls_cache-clsname )
+          iv_method_count = ls_cache-methods
+          it_includes     = lt_includes ) = abap_true.
+        INSERT ls_cache-clsname INTO TABLE gt_preloaded_cs_valid.
       ENDIF.
     ENDLOOP.
-
-    IF lt_exact IS NOT INITIAL.
-      SELECT progname udat utime
-        FROM reposrc
-        INTO TABLE lt_reposrc
-        FOR ALL ENTRIES IN lt_exact
-        WHERE progname = lt_exact-table_line
-          AND r3state  = 'A'. "#EC CI_SUBRC
-    ENDIF.
-
-    gt_preloaded_cs_valid = evaluate_cs_valid(
-      it_clas     = lt_cached_clas
-      it_tmdir    = lt_tmdir
-      it_cs_cache = lt_cs_cache
-      it_reposrc  = lt_reposrc ).
 
   ENDMETHOD.
 
@@ -522,7 +359,6 @@ CLASS ZCL_ABAPGIT_OO_BASE IMPLEMENTATION.
     DATA: lt_clas       TYPE STANDARD TABLE OF seoclsname WITH DEFAULT KEY,
           lt_oo         TYPE STANDARD TABLE OF seoclsname WITH DEFAULT KEY,
           lt_classpools TYPE STANDARD TABLE OF progname WITH DEFAULT KEY,
-          lt_inc_names  TYPE STANDARD TABLE OF progname WITH DEFAULT KEY,
           lt_dokhl_keys TYPE STANDARD TABLE OF ty_dokhl_key WITH DEFAULT KEY,
           ls_dokhl_key  TYPE ty_dokhl_key,
           lv_clsname    TYPE seoclsname,
@@ -542,15 +378,6 @@ CLASS ZCL_ABAPGIT_OO_BASE IMPLEMENTATION.
             lv_classpool = cl_oo_classname_service=>get_classpool_name( lv_clsname ).
             INSERT lv_classpool INTO TABLE gt_preloaded_classpools.
 
-            APPEND build_local_include_name( iv_clsname = lv_clsname
-                                             iv_type    = seop_ext_class_locals_def ) TO lt_inc_names.
-            APPEND build_local_include_name( iv_clsname = lv_clsname
-                                             iv_type    = seop_ext_class_locals_imp ) TO lt_inc_names.
-            APPEND build_local_include_name( iv_clsname = lv_clsname
-                                             iv_type    = seop_ext_class_macros ) TO lt_inc_names.
-            APPEND build_local_include_name( iv_clsname = lv_clsname
-                                             iv_type    = seop_ext_class_testclasses ) TO lt_inc_names.
-
             ls_dokhl_key-id     = 'CL'.
             ls_dokhl_key-object = lv_clsname.
             INSERT ls_dokhl_key INTO TABLE gt_preloaded_dokhl_keys.
@@ -568,12 +395,7 @@ CLASS ZCL_ABAPGIT_OO_BASE IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    IF lt_inc_names IS NOT INITIAL.
-      SELECT progname FROM reposrc INTO TABLE gt_preloaded_includes
-        FOR ALL ENTRIES IN lt_inc_names
-        WHERE progname = lt_inc_names-table_line
-          AND r3state  = 'A'. "#EC CI_SUBRC
-    ENDIF.
+    preload_includes( ).
 
     IF gt_preloaded_classpools IS NOT INITIAL.
       lt_classpools = gt_preloaded_classpools.
@@ -600,7 +422,6 @@ CLASS ZCL_ABAPGIT_OO_BASE IMPLEMENTATION.
         WHERE clsname = lt_clas-table_line
           AND ( attbusobj <> space OR attkeyfld <> space )
           AND version = '1'. "#EC CI_SUBRC
-      preload_cs_valid( lt_clas ).
     ENDIF.
 
     IF gt_preloaded_oo IS NOT INITIAL.
