@@ -483,7 +483,8 @@ CLASS zcl_abapgit_object_intf IMPLEMENTATION.
       lo_i18n_file                 TYPE REF TO zif_abapgit_i18n_file,
       lt_languages_for_translation TYPE zif_abapgit_definitions=>ty_languages,
       lt_longtext_ids              TYPE zif_abapgit_longtexts=>ty_longtext_ids,
-      ls_longtext_id               LIKE LINE OF lt_longtext_ids.
+      ls_longtext_id               LIKE LINE OF lt_longtext_ids,
+      lv_preloaded_hit             TYPE abap_bool.
 
     ls_clskey-clsname = ms_item-obj_name.
 
@@ -493,13 +494,23 @@ CLASS zcl_abapgit_object_intf IMPLEMENTATION.
 
     " Select all active translations of documentation
     " Skip main language - it was already serialized
-    SELECT DISTINCT langu
-      INTO TABLE lt_langu_additional
-      FROM dokhl
-      WHERE id     = c_longtext_id-interface
-        AND object = ls_clskey-clsname
-        AND langu  <> mv_language
-      ORDER BY langu.
+    zcl_abapgit_oo_base=>get_preloaded_dokhl(
+      EXPORTING
+        iv_id            = c_longtext_id-interface
+        iv_object        = ls_clskey-clsname
+        iv_exclude_langu = mv_language
+      IMPORTING
+        ev_hit           = lv_preloaded_hit
+        et_languages     = lt_langu_additional ).
+    IF lv_preloaded_hit = abap_false.
+      SELECT DISTINCT langu
+        INTO TABLE lt_langu_additional
+        FROM dokhl
+        WHERE id     = c_longtext_id-interface
+          AND object = ls_clskey-clsname
+          AND langu  <> mv_language
+        ORDER BY langu.
+    ENDIF.
 
     ls_intf-docu = serialize_docu(
       iv_clsname          = ls_clskey-clsname
