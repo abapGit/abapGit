@@ -250,7 +250,17 @@ CLASS zcl_abapgit_oo_serializer IMPLEMENTATION.
   METHOD serialize_abap_new.
 
     DATA: lo_source   TYPE REF TO object,
-          lo_instance TYPE REF TO object.
+          lo_instance TYPE REF TO object,
+          lv_cs_name  TYPE progname.
+
+    IF zcl_abapgit_oo_base=>is_preloaded_cs_valid( is_clskey-clsname ) = abap_true.
+      lv_cs_name = cl_oo_classname_service=>get_cs_name( is_clskey-clsname ).
+      READ REPORT lv_cs_name INTO rt_source STATE 'A'.
+      IF sy-subrc = 0 AND rt_source IS NOT INITIAL.
+        RETURN.
+      ENDIF.
+      CLEAR rt_source.
+    ENDIF.
 
 * do not call the class/methods statically, as it will
 * give syntax errors on old versions
