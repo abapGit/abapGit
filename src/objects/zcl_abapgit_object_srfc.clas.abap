@@ -161,37 +161,15 @@ CLASS zcl_abapgit_object_srfc IMPLEMENTATION.
 
   METHOD zif_abapgit_object~exists.
 
-    DATA: li_object_data  TYPE REF TO if_wb_object_data_model,
-          li_srfc_persist TYPE REF TO if_wb_object_persist.
+    DATA lv_id TYPE c LENGTH 40.
 
     TRY.
-        CREATE OBJECT li_srfc_persist TYPE ('CL_UCONRFC_OBJECT_PERSIST').
-
-        li_srfc_persist->get(
-          EXPORTING
-            p_object_key  = |{ ms_item-obj_name }|
-            p_version     = 'A'
-          CHANGING
-            p_object_data = li_object_data ).
-        rv_bool = abap_true.
-
-      CATCH cx_root.
-        IF li_srfc_persist IS NOT BOUND.
-          rv_bool = abap_false.
-          RETURN.
-        ENDIF.
-        TRY.
-            li_srfc_persist->get(
-              EXPORTING
-                p_object_key  = |{ ms_item-obj_name }|
-                p_version     = 'I'
-              CHANGING
-                p_object_data = li_object_data ).
-            rv_bool = abap_true.
-
-          CATCH cx_root.
-            rv_bool = abap_false.
-        ENDTRY.
+        SELECT SINGLE id FROM ('UCONRFCSERVHEAD') INTO lv_id
+          WHERE id = ms_item-obj_name
+            AND version IN ('A', 'I').
+        rv_bool = boolc( sy-subrc = 0 ).
+      CATCH cx_sy_dynamic_osql_semantics.
+        rv_bool = abap_false.
     ENDTRY.
 
   ENDMETHOD.
