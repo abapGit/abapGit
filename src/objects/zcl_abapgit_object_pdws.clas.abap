@@ -357,6 +357,9 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
     record_deletion( iv_package   = iv_package
                      iv_transport = iv_transport ).
 
+*   Before the other tables, because it checks the authorization and SWD_DELETE does not
+    delete_client_data( ).
+
     lv_wfd_id = get_wfd_id( ).
     lv_task   = lv_wfd_id.
 
@@ -382,8 +385,6 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
           act_task   = lv_task
           act_wfdkey = ls_wfdkey.
     ENDLOOP.
-
-    delete_client_data( ).
 
 *   Delete version pointer table and all container index versions
     DELETE FROM hrs1205
