@@ -408,6 +408,18 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
           lo_generic  TYPE REF TO lcl_generic_pdws,
           li_cts_api  TYPE REF TO zif_abapgit_cts_api.
 
+*   Record the deletion first: if this fails, for example because the object is locked in the
+*   request of another user, nothing may be deleted, since the caller does not roll back
+    li_cts_api = zcl_abapgit_factory=>get_cts_api( ).
+
+    li_cts_api->insert_transport_object(
+      iv_object    = ms_item-obj_type
+      iv_obj_name  = ms_item-obj_name
+      iv_package   = iv_package
+      iv_transport = iv_transport
+      iv_language  = mv_language
+      iv_mode      = zif_abapgit_cts_api=>c_transport_mode-delete ).
+
     lv_wfd_id = get_wfd_id( ).
     lv_task   = lv_wfd_id.
 
@@ -460,16 +472,6 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
 *   Not via the generic DELETE, which records the object in mode 'I'.
     lo_generic ?= get_generic( ).
     lo_generic->delete_tables( ).
-
-    li_cts_api = zcl_abapgit_factory=>get_cts_api( ).
-
-    li_cts_api->insert_transport_object(
-      iv_object    = ms_item-obj_type
-      iv_obj_name  = ms_item-obj_name
-      iv_package   = iv_package
-      iv_transport = iv_transport
-      iv_language  = mv_language
-      iv_mode      = zif_abapgit_cts_api=>c_transport_mode-delete ).
 
 *   In transportable packages, TRINT_TADIR_DELETE refuses objects locked in or recorded
 *   for a request. The TADIR entry is removed when the deletion is released.
