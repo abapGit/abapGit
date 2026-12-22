@@ -140,33 +140,23 @@ CLASS lcl_language_scope IMPLEMENTATION.
 
 ENDCLASS.
 
-CLASS lcl_field_rules DEFINITION
+CLASS lcl_container DEFINITION
   FINAL
   CREATE PUBLIC.
 
-* Adds what cannot be expressed as a rule for a single field
+* Containers of workflow objects (HRSCONT, SWDSCONT) are XML documents, split over several rows
 
   PUBLIC SECTION.
-    INTERFACES zif_abapgit_field_rules.
-
-    METHODS constructor
-      IMPORTING
-        ii_rules TYPE REF TO zif_abapgit_field_rules
-        io_scope TYPE REF TO lcl_language_scope.
-
-  PRIVATE SECTION.
-    DATA mi_rules TYPE REF TO zif_abapgit_field_rules.
-    DATA mo_scope TYPE REF TO lcl_language_scope.
-
-    METHODS clear_container_change_data
+    CLASS-METHODS clear_change_data
       CHANGING
         ct_data TYPE STANDARD TABLE.
 
-    METHODS clear_document
+  PRIVATE SECTION.
+    CLASS-METHODS clear_document
       CHANGING
         ct_document TYPE STANDARD TABLE.
 
-    METHODS remove_change_data
+    CLASS-METHODS remove_change_data
       IMPORTING
         iv_xdata        TYPE xstring
       RETURNING
@@ -174,60 +164,9 @@ CLASS lcl_field_rules DEFINITION
 
 ENDCLASS.
 
-CLASS lcl_field_rules IMPLEMENTATION.
+CLASS lcl_container IMPLEMENTATION.
 
-  METHOD constructor.
-    mi_rules = ii_rules.
-    mo_scope = io_scope.
-  ENDMETHOD.
-
-  METHOD zif_abapgit_field_rules~add.
-    mi_rules->add(
-      iv_table     = iv_table
-      iv_field     = iv_field
-      iv_fill_rule = iv_fill_rule ).
-    ro_self = me.
-  ENDMETHOD.
-
-  METHOD zif_abapgit_field_rules~apply_clear_logic.
-
-    mo_scope->remove_other_languages(
-      EXPORTING
-        iv_table = iv_table
-      CHANGING
-        ct_data  = ct_data ).
-
-    mi_rules->apply_clear_logic(
-      EXPORTING
-        iv_table = iv_table
-      CHANGING
-        ct_data  = ct_data ).
-
-    IF iv_table = 'HRSCONT' OR iv_table = 'SWDSCONT'.
-      clear_container_change_data( CHANGING ct_data = ct_data ).
-    ENDIF.
-
-  ENDMETHOD.
-
-  METHOD zif_abapgit_field_rules~apply_fill_logic.
-
-    mo_scope->remove_other_languages(
-      EXPORTING
-        iv_table = iv_table
-      CHANGING
-        ct_data  = ct_data ).
-
-    mi_rules->apply_fill_logic(
-      EXPORTING
-        iv_table                 = iv_table
-        iv_package               = iv_package
-        iv_abap_language_version = iv_abap_language_version
-      CHANGING
-        ct_data                  = ct_data ).
-
-  ENDMETHOD.
-
-  METHOD clear_container_change_data.
+  METHOD clear_change_data.
 
 *   Each container is one XML document, split over rows with ascending TABIX.
 *   SWDSCONT has several containers per workflow, TABIX starts again for each of them
@@ -362,21 +301,27 @@ CLASS lcl_field_rules IMPLEMENTATION.
 
 ENDCLASS.
 
-CLASS lcl_generic_pdws DEFINITION
+CLASS lcl_generic DEFINITION
   INHERITING FROM zcl_abapgit_objects_generic
-  FINAL
   CREATE PUBLIC.
 
   PUBLIC SECTION.
-    METHODS set_language_scope
+    METHODS constructor
       IMPORTING
-        io_scope TYPE REF TO lcl_language_scope.
+        is_item        TYPE zif_abapgit_definitions=>ty_item
+        iv_language    TYPE spras
+        io_field_rules TYPE REF TO zif_abapgit_field_rules
+        io_i18n_params TYPE REF TO zcl_abapgit_i18n_params
+      RAISING
+        zcx_abapgit_exception.
     METHODS delete_tables
       RAISING
         zcx_abapgit_exception.
 
   PROTECTED SECTION.
     METHODS after_import REDEFINITION.
+    METHODS apply_clear_logic REDEFINITION.
+    METHODS apply_fill_logic REDEFINITION.
     METHODS get_where_clause REDEFINITION.
 
   PRIVATE SECTION.
@@ -384,17 +329,65 @@ CLASS lcl_generic_pdws DEFINITION
 
 ENDCLASS.
 
-CLASS lcl_generic_pdws IMPLEMENTATION.
+CLASS lcl_generic IMPLEMENTATION.
+
+  METHOD constructor.
+
+    super->constructor(
+      is_item        = is_item
+      iv_language    = iv_language
+      io_field_rules = io_field_rules ).
+
+    CREATE OBJECT mo_scope
+      EXPORTING
+        iv_main_language = iv_language
+        io_i18n_params   = io_i18n_params.
+
+  ENDMETHOD.
 
   METHOD after_import.
 *   RH_ACTIVATE_WFOBJECT_AFTER_IMP calls TR_FLUSH_LOG which displays a classic list
 *   (SAPMSSY0 0120) outside of CTS/tp. Activation is performed directly in
 *   ZCL_ABAPGIT_OBJECT_PDWS=>ACTIVATE_WORKFLOW instead.
+*   Only PDWS has this after-import method, other PD objects are not affected.
     RETURN.
   ENDMETHOD.
 
-  METHOD set_language_scope.
-    mo_scope = io_scope.
+  METHOD apply_clear_logic.
+
+    mo_scope->remove_other_languages(
+      EXPORTING
+        iv_table = iv_table
+      CHANGING
+        ct_data  = ct_data ).
+
+    super->apply_clear_logic(
+      EXPORTING
+        iv_table = iv_table
+      CHANGING
+        ct_data  = ct_data ).
+
+    IF iv_table = 'HRSCONT' OR iv_table = 'SWDSCONT'.
+      lcl_container=>clear_change_data( CHANGING ct_data = ct_data ).
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD apply_fill_logic.
+
+    mo_scope->remove_other_languages(
+      EXPORTING
+        iv_table = iv_table
+      CHANGING
+        ct_data  = ct_data ).
+
+    super->apply_fill_logic(
+      EXPORTING
+        iv_table   = iv_table
+        iv_package = iv_package
+      CHANGING
+        ct_data    = ct_data ).
+
   ENDMETHOD.
 
   METHOD delete_tables.
@@ -434,6 +427,7 @@ CLASS lcl_generic_pdws IMPLEMENTATION.
 *   SWDSCNTIDX has OBJSL key 'WS/&/*' which matches all local runtime versions (0000..9998).
 *   Only serialize/replace workflow-level ('') and transport version ('9999') index rows
 *   so local runtime versions do not cause diffs across systems or get deleted on update.
+*   Only PDWS has this table in OBJSL, other PD objects are not affected.
     IF iv_tobj_name = 'SWDSCNTIDX'.
       rv_where = rv_where && ` AND ( VERSION = '' OR VERSION = '9999' )`.
     ENDIF.
