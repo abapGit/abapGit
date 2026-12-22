@@ -306,6 +306,18 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
         RAISING zcx_abapgit_exception,
       pack_large_next_object FOR TESTING
         RAISING zcx_abapgit_exception,
+      pack_zlib_in_base_sha FOR TESTING
+        RAISING zcx_abapgit_exception,
+      pack_zlib_in_trailer FOR TESTING
+        RAISING zcx_abapgit_exception,
+      pack_mixed_zlib_in_data FOR TESTING
+        RAISING zcx_abapgit_exception,
+      pack_eob_before_ref_delta FOR TESTING
+        RAISING zcx_abapgit_exception,
+      next_object_corrupt_empty FOR TESTING
+        RAISING zcx_abapgit_exception,
+      next_object_behind_end FOR TESTING
+        RAISING zcx_abapgit_exception,
       sort_tree1 FOR TESTING,
       sort_tree2 FOR TESTING.
 
@@ -323,6 +335,12 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
                   iv_prefix_fixed TYPE abap_bool DEFAULT abap_false
         CHANGING  cv_pack         TYPE xstring
                   ct_objects      TYPE zif_abapgit_definitions=>ty_objects_tt
+        RAISING   zcx_abapgit_exception,
+      append_ref_delta
+        IMPORTING iv_base   TYPE xstring
+                  iv_zlib   TYPE xsequence DEFAULT '789C'
+                  iv_target TYPE xstring
+        CHANGING  cv_pack   TYPE xstring
         RAISING   zcx_abapgit_exception,
       finalize_pack
         CHANGING cv_pack TYPE xstring
@@ -370,9 +388,9 @@ CLASS ltcl_pack IMPLEMENTATION.
 
   METHOD pack_two_tails_wrong_data.
 
-    " Two blobs. At byte 39 of the first DEFLATE stream both 16-byte tails
-    " supply 128 extra a's. The result has the right size but the wrong contents.
-    " Accepting this cut makes 77 look like a REF_DELTA header for the second blob.
+    " Two blobs. If the first DEFLATE stream is cut at byte 39, zero bits and one bits behind
+    " the cut both supply the missing a's: right size, wrong contents. The byte 77 behind this
+    " cut looks like the REF_DELTA header of the second blob, but the cut must not be accepted.
     CONSTANTS: lc_pack1 TYPE x LENGTH 40
                  VALUE '5041434B0000000200000002B30C789C15C10109000000C3A0ACBE7F8871DDB66DDBB66DDBB66DDB',
                lc_pack2 TYPE x LENGTH 40
@@ -420,8 +438,7 @@ CLASS ltcl_pack IMPLEMENTATION.
     lv_adler32 = zcl_abapgit_hash=>adler32( iv_data ).
     lv_stream = stored_deflate( iv_data ).
     IF iv_prefix_fixed = abap_true.
-      " Prefix a single stored block with an empty fixed-Huffman block so the
-      " decoder has to search for the next header instead of using LEN directly.
+      " Prefix a single stored block with an empty fixed-Huffman block
       ASSERT xstrlen( iv_data ) <= 65535.
       CONCATENATE lc_mixed lv_stream+1 INTO lv_stream IN BYTE MODE.
     ENDIF.
@@ -861,6 +878,272 @@ CLASS ltcl_pack IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       exp = lt_objects
       act = lt_result ).
+
+  ENDMETHOD.
+
+  METHOD append_ref_delta.
+
+    " The delta copies nothing from the base object and inserts iv_target
+    DATA: lv_base_len   TYPE x LENGTH 1,
+          lv_target_len TYPE x LENGTH 1,
+          lv_base_sha1  TYPE x LENGTH 20,
+          lv_delta      TYPE xstring,
+          lv_header     TYPE xstring,
+          lv_stream     TYPE xstring,
+          lv_adler32    TYPE zif_abapgit_git_definitions=>ty_adler32.
+
+    ASSERT xstrlen( iv_base ) < 128 AND xstrlen( iv_target ) < 128.
+    lv_base_len = xstrlen( iv_base ).
+    lv_target_len = xstrlen( iv_target ).
+    CONCATENATE lv_base_len lv_target_len lv_target_len iv_target INTO lv_delta IN BYTE MODE.
+
+    lv_header = zcl_abapgit_git_pack=>type_and_length(
+      iv_type   = zif_abapgit_git_definitions=>c_type-ref_d
+      iv_length = xstrlen( lv_delta ) ).
+    lv_base_sha1 = to_upper( zcl_abapgit_hash=>sha1_blob( iv_base ) ).
+    lv_stream = stored_deflate( lv_delta ).
+    lv_adler32 = zcl_abapgit_hash=>adler32( lv_delta ).
+    CONCATENATE cv_pack lv_header lv_base_sha1 iv_zlib lv_stream lv_adler32 INTO cv_pack IN BYTE MODE.
+
+  ENDMETHOD.
+
+  METHOD pack_zlib_in_base_sha.
+
+    " The SHA-1 of the base object is 8830789C82CE..., so the bytes 30789C right behind the end
+    " of the first object look like the header of an empty blob. The data behind them is not a
+    " DEFLATE stream.
+    CONSTANTS lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000002'.
+
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+          ls_result  LIKE LINE OF lt_result,
+          lv_base    TYPE xstring,
+          lv_target  TYPE xstring,
+          lv_pack    TYPE xstring.
+
+    lv_base = zcl_abapgit_convert=>string_to_xstring_utf8( 'poc1-17521' ).
+    lv_target = zcl_abapgit_convert=>string_to_xstring_utf8( 'world' ).
+    cl_abap_unit_assert=>assert_equals(
+      exp = '8830789c82ce4fea8d9839b2b98ceb5865f960a9'
+      act = zcl_abapgit_hash=>sha1_blob( lv_base ) ).
+
+    lv_pack = lc_pack_header.
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_base
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    append_ref_delta(
+      EXPORTING
+        iv_base   = lv_base
+        iv_target = lv_target
+      CHANGING
+        cv_pack   = lv_pack ).
+    finalize_pack( CHANGING cv_pack = lv_pack ).
+
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = 2
+      act = lines( lt_result ) ).
+    READ TABLE lt_result INTO ls_result INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      exp = lv_base
+      act = ls_result-data ).
+    READ TABLE lt_result INTO ls_result INDEX 2.
+    cl_abap_unit_assert=>assert_equals(
+      exp = lv_target
+      act = ls_result-data ).
+
+  ENDMETHOD.
+
+  METHOD pack_zlib_in_trailer.
+
+    " The SHA-1 at the end of the pack contains 30789C, which looks like the header of an empty
+    " blob: close to its start for the first pack, in its last three bytes for the second one
+    CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000001',
+               lc_decoy       TYPE x LENGTH 3 VALUE '30789C'.
+
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_blobs   TYPE string_table,
+          lv_blob    TYPE string,
+          lv_offset  TYPE i,
+          lv_trailer TYPE xstring,
+          lv_pack    TYPE xstring.
+
+    APPEND 'trailer-266032' TO lt_blobs.
+    APPEND 'trailer-131368' TO lt_blobs.
+
+    LOOP AT lt_blobs INTO lv_blob.
+      CLEAR lt_objects.
+      lv_pack = lc_pack_header.
+      append_stored_blob(
+        EXPORTING
+          iv_data    = zcl_abapgit_convert=>string_to_xstring_utf8( lv_blob )
+        CHANGING
+          cv_pack    = lv_pack
+          ct_objects = lt_objects ).
+      finalize_pack( CHANGING cv_pack = lv_pack ).
+
+      lv_offset = xstrlen( lv_pack ) - 20.
+      lv_trailer = lv_pack+lv_offset(20).
+      FIND FIRST OCCURRENCE OF lc_decoy IN lv_trailer IN BYTE MODE.
+      cl_abap_unit_assert=>assert_subrc( ).
+
+      lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+      cl_abap_unit_assert=>assert_equals(
+        exp = lt_objects
+        act = lt_result ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+  METHOD pack_mixed_zlib_in_data.
+
+    " The second object has another zlib header, so it is missed. Its data starts with bytes
+    " that look like the header of an empty tree and an invalid DEFLATE stream.
+    CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000002',
+               lc_zlib_01     TYPE x LENGTH 2 VALUE '7801',
+               lc_first       TYPE x LENGTH 3 VALUE '616263',
+               lc_second      TYPE x LENGTH 7 VALUE '20789CFFFFFFFF'.
+
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lv_data    TYPE xstring,
+          lv_pack    TYPE xstring.
+
+    lv_pack = lc_pack_header.
+    lv_data = lc_first.
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_data
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    lv_data = lc_second.
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_data
+        iv_zlib    = lc_zlib_01
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    finalize_pack( CHANGING cv_pack = lv_pack ).
+
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+    cl_abap_unit_assert=>assert_equals(
+      exp = lt_objects
+      act = lt_result ).
+
+  ENDMETHOD.
+
+  METHOD pack_eob_before_ref_delta.
+
+    " The first DEFLATE stream ends with a byte 00 that only holds the end-of-block code, and
+    " its Adler-32 is 00000000. The pack header of the REF_DELTA (78) and the SHA-1 of its base
+    " object (016A17...) form a zlib header. The 00 in front of it looks like a pack header, but
+    " then the first stream would end one byte early.
+    CONSTANTS: lc_pack_header TYPE x LENGTH 12 VALUE '5041434B0000000200000003',
+               lc_zlib_01     TYPE x LENGTH 2 VALUE '7801',
+               lc_eob_obj     TYPE x LENGTH 48
+                 VALUE 'B82578010B63A00310543276094D2BE790D4B2F689CDAB17503472A683AD082B18114C3AB2FCFE8F5CB0020000000000'.
+
+    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  TYPE zif_abapgit_definitions=>ty_objects_tt,
+          ls_result  LIKE LINE OF lt_result,
+          lv_base    TYPE xstring,
+          lv_target  TYPE xstring,
+          lv_pack    TYPE xstring.
+
+    lv_base = zcl_abapgit_convert=>string_to_xstring_utf8( 'poc4-38' ).
+    lv_target = zcl_abapgit_convert=>string_to_xstring_utf8( 'world' ).
+    cl_abap_unit_assert=>assert_equals(
+      exp = '016a17f286a634f9794c944122f83416aaf51987'
+      act = zcl_abapgit_hash=>sha1_blob( lv_base ) ).
+
+    CONCATENATE lc_pack_header lc_eob_obj INTO lv_pack IN BYTE MODE.
+    append_ref_delta(
+      EXPORTING
+        iv_base   = lv_base
+        iv_zlib   = lc_zlib_01
+        iv_target = lv_target
+      CHANGING
+        cv_pack   = lv_pack ).
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_base
+        iv_zlib    = lc_zlib_01
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    finalize_pack( CHANGING cv_pack = lv_pack ).
+
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = 3
+      act = lines( lt_result ) ).
+    READ TABLE lt_result INTO ls_result INDEX 1.
+    cl_abap_unit_assert=>assert_equals(
+      exp = 600
+      act = xstrlen( ls_result-data ) ).
+    READ TABLE lt_result TRANSPORTING NO FIELDS WITH KEY data = lv_target.
+    cl_abap_unit_assert=>assert_subrc( ).
+
+  ENDMETHOD.
+
+  METHOD next_object_corrupt_empty.
+
+    " Object of size 0 with an invalid DEFLATE stream (FFFF), followed by the blob abc.
+    " The failed decompression must not count as an empty result.
+    CONSTANTS: lc_zlib TYPE x LENGTH 2 VALUE '789C',
+               lc_data TYPE x LENGTH 21 VALUE 'FFFF0000000133789C010300FCFF616263024D0127'.
+
+    DATA: lv_data TYPE xstring,
+          lv_end  TYPE i.
+
+    lv_data = lc_data.
+    zcl_abapgit_git_pack=>find_end_by_next_object(
+      EXPORTING
+        iv_data     = lv_data
+        iv_zlib     = lc_zlib
+        iv_expected = 0
+      IMPORTING
+        ev_end      = lv_end ).
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = -1
+      act = lv_end ).
+
+  ENDMETHOD.
+
+  METHOD next_object_behind_end.
+
+    " DEFLATE stream of abc (5 bytes) and its Adler-32, then a REF_DELTA. The SHA-1 of its base
+    " object starts with AA30789C0300, which contains a complete empty blob. The bytes in front
+    " of it still decompress to abc, but the stream ended before.
+    CONSTANTS: lc_zlib  TYPE x LENGTH 2 VALUE '789C',
+               lc_data1 TYPE x LENGTH 16 VALUE '4B4C4A0600024D012775AA30789C0300',
+               lc_data2 TYPE x LENGTH 28 VALUE '0102030405060708090A0B0C0D0E789C010500FAFF03020261620000'.
+
+    DATA: lv_data TYPE xstring,
+          lv_end  TYPE i.
+
+    CONCATENATE lc_data1 lc_data2 INTO lv_data IN BYTE MODE.
+    zcl_abapgit_git_pack=>find_end_by_next_object(
+      EXPORTING
+        iv_data     = lv_data
+        iv_zlib     = lc_zlib
+        iv_expected = 3
+      IMPORTING
+        ev_end      = lv_end ).
+
+    " The caller searches for the end
+    cl_abap_unit_assert=>assert_equals(
+      exp = -1
+      act = lv_end ).
 
   ENDMETHOD.
 

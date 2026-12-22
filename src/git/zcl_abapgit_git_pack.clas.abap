@@ -154,9 +154,10 @@ CLASS zcl_abapgit_git_pack DEFINITION
         zcx_abapgit_exception .
     CLASS-METHODS inflate
       IMPORTING
-        !iv_data               TYPE xstring
-      RETURNING
-        VALUE(rv_decompressed) TYPE xstring .
+        !iv_data         TYPE xstring
+      EXPORTING
+        !ev_len          TYPE i
+        !ev_decompressed TYPE xstring .
     CLASS-METHODS find_zlib_end
       IMPORTING
         !iv_data         TYPE xstring
@@ -700,23 +701,26 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
 * it gives its size, and the size gives the exact bytes of its pack header. If these bytes
 * are found in front of the next zlib header, the stream ends 4 bytes (Adler-32) before them.
 *
-* The zlib header can also occur by chance inside the stream. Then the data in front of it is
-* incomplete and the search goes on. If the next object was missed (for example because it has
-* another zlib header), the stream is already complete at least 9 bytes earlier: Adler-32 (4),
-* pack header (1), zlib header (2) and DEFLATE stream (2). Then the caller has to find the end.
+* All of this can also occur by chance: inside the stream, or behind its end if the next object
+* was missed (in the SHA-1 of a REF_DELTA or of the pack, or because the next object has another
+* zlib header). So the position only counts if the DEFLATE stream ends exactly there, see
+* stream_ended_by. Comparing the Adler-32 instead is too slow to do for every object.
+* If the stream ended before, the next object was missed and the caller has to find the end.
 *
 * Copying the rest of the pack for every object is expensive, so only a part of it is used to
 * decompress the next object. A larger object counts as missed.
 
-    CONSTANTS: lc_max_hits   TYPE i VALUE 100,
-               lc_min_object TYPE i VALUE 9,
-               lc_max_part   TYPE i VALUE 262144,
-               lc_type_bits  TYPE x LENGTH 1 VALUE '70'.
+    CONSTANTS: lc_max_hits  TYPE i VALUE 100,
+               lc_max_part  TYPE i VALUE 262144,
+               lc_type_bits TYPE x LENGTH 1 VALUE '70',
+               lc_type_min  TYPE x LENGTH 1 VALUE '10', " commit
+               lc_type_max  TYPE x LENGTH 1 VALUE '40'. " tag
 
     DATA: lv_from   TYPE i,
           lv_zlib   TYPE i,
           lv_pos    TYPE i,
           lv_len    TYPE i,
+          lv_type   TYPE x LENGTH 1,
           lv_part   TYPE xstring,
           lv_header TYPE xstring,
           lv_found  TYPE xstring.
@@ -725,6 +729,9 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
     CLEAR ev_decompressed.
 
     DO lc_max_hits TIMES.
+      IF lv_from >= xstrlen( iv_data ).
+        RETURN.
+      ENDIF.
       FIND FIRST OCCURRENCE OF iv_zlib IN SECTION OFFSET lv_from OF iv_data
         IN BYTE MODE MATCH OFFSET lv_zlib.
       IF sy-subrc <> 0.
@@ -735,22 +742,35 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
       lv_len = nmin( val1 = xstrlen( iv_data ) - lv_from
                      val2 = lc_max_part ).
       lv_part = iv_data+lv_from(lv_len).
+      inflate(
+        EXPORTING
+          iv_data = lv_part
+        IMPORTING
+          ev_len  = lv_len ).
+      IF lv_len < 0.
+        CONTINUE. " Not a DEFLATE stream
+      ENDIF.
       " Type REF_DELTA has all type bits set
       lv_header = type_and_length(
         iv_type   = zif_abapgit_git_definitions=>c_type-ref_d
-        iv_length = xstrlen( inflate( lv_part ) ) ).
-      lv_len = xstrlen( lv_header ).
+        iv_length = lv_len ).
 
       DO 2 TIMES.
-        lv_pos = lv_zlib - lv_len.
+        lv_pos = lv_zlib - xstrlen( lv_header ).
         IF sy-index = 1.
           lv_pos = lv_pos - 20. " REF_DELTA: SHA-1 of the base object follows the pack header
         ENDIF.
         IF lv_pos < 6. " DEFLATE stream (2) and Adler-32 (4)
           CONTINUE.
         ENDIF.
+        lv_len = xstrlen( lv_header ).
         lv_found = iv_data+lv_pos(lv_len).
         IF sy-index = 2.
+          lv_type = lv_found(1).
+          lv_type = lv_type BIT-AND lc_type_bits.
+          IF lv_type < lc_type_min OR lv_type > lc_type_max.
+            CONTINUE.
+          ENDIF.
           lv_found = lv_found BIT-OR lc_type_bits.
         ENDIF.
         IF lv_found <> lv_header.
@@ -759,16 +779,21 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
 
         lv_pos = lv_pos - 4.
         lv_part = iv_data(lv_pos).
-        ev_decompressed = inflate( lv_part ).
-        IF xstrlen( ev_decompressed ) = iv_expected.
-          lv_len = lv_pos - lc_min_object.
-          IF lv_len > 0.
-            lv_part = iv_data(lv_len).
-            IF xstrlen( inflate( lv_part ) ) = iv_expected.
-              RETURN.
-            ENDIF.
+        inflate(
+          EXPORTING
+            iv_data         = lv_part
+          IMPORTING
+            ev_len          = lv_len
+            ev_decompressed = ev_decompressed ).
+        IF lv_len = iv_expected AND stream_ended_by( iv_data         = iv_data
+                                                     iv_length       = lv_pos
+                                                     iv_decompressed = ev_decompressed ) = abap_true.
+          IF stream_ended_by( iv_data         = iv_data
+                              iv_length       = lv_pos - 1
+                              iv_decompressed = ev_decompressed ) = abap_false.
+            ev_end = lv_pos.
           ENDIF.
-          ev_end = lv_pos.
+          " Otherwise behind the end of the stream, every later position is as well
           RETURN.
         ENDIF.
       ENDDO.
@@ -779,14 +804,18 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
 
   METHOD inflate.
 
+* ev_len is -1 if the data cannot be decompressed
+
     TRY.
         cl_abap_gzip=>decompress_binary(
           EXPORTING
-            gzip_in = iv_data
+            gzip_in     = iv_data
           IMPORTING
-            raw_out = rv_decompressed ).
+            raw_out     = ev_decompressed
+            raw_out_len = ev_len ).
       CATCH cx_sy_compression_error cx_sy_buffer_overflow.
-        CLEAR rv_decompressed.
+        CLEAR ev_decompressed.
+        ev_len = -1.
     ENDTRY.
 
   ENDMETHOD.
