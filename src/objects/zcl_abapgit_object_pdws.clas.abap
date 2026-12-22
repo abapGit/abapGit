@@ -343,11 +343,28 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
 
   METHOD get_generic.
 
-    CREATE OBJECT ro_generic TYPE lcl_generic_pdws
+    DATA: lo_scope   TYPE REF TO lcl_language_scope,
+          lo_rules   TYPE REF TO lcl_field_rules,
+          lo_generic TYPE REF TO lcl_generic_pdws.
+
+    CREATE OBJECT lo_scope
+      EXPORTING
+        iv_main_language = mv_language
+        io_i18n_params   = mo_i18n_params.
+
+    CREATE OBJECT lo_rules
+      EXPORTING
+        ii_rules = get_field_rules( )
+        io_scope = lo_scope.
+
+    CREATE OBJECT lo_generic
       EXPORTING
         is_item        = ms_item
         iv_language    = mv_language
-        io_field_rules = get_field_rules( ).
+        io_field_rules = lo_rules.
+
+    lo_generic->set_language_scope( lo_scope ).
+    ro_generic = lo_generic.
 
   ENDMETHOD.
 
