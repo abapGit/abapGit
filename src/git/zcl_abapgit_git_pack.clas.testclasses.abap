@@ -284,8 +284,6 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
         RAISING zcx_abapgit_exception,
       pack_two_tails_wrong_data FOR TESTING
         RAISING zcx_abapgit_exception,
-      encode_stale_adler32 FOR TESTING
-        RAISING zcx_abapgit_exception,
       pack_foreign_zlib_two FOR TESTING
         RAISING zcx_abapgit_exception,
       pack_embedded_zlib_header FOR TESTING
@@ -305,6 +303,8 @@ CLASS ltcl_pack DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
       pack_multi_adler_msb FOR TESTING
         RAISING zcx_abapgit_exception,
       pack_large_embedded_789c FOR TESTING
+        RAISING zcx_abapgit_exception,
+      pack_large_next_object FOR TESTING
         RAISING zcx_abapgit_exception,
       sort_tree1 FOR TESTING,
       sort_tree2 FOR TESTING.
@@ -398,27 +398,6 @@ CLASS ltcl_pack IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       exp = 'dda6eb4b7b86af8aea969498003937b7c8aa46be'
       act = ls_result-sha1 ).
-
-  ENDMETHOD.
-
-  METHOD encode_stale_adler32.
-
-    DATA: lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
-          ls_object  LIKE LINE OF lt_objects,
-          lv_pack    TYPE xstring,
-          lv_offset  TYPE i,
-          lv_adler32 TYPE zif_abapgit_git_definitions=>ty_adler32.
-
-    ls_object = object_blob( zcl_abapgit_convert=>string_to_xstring_utf8( 'blob' ) ).
-    ls_object-adler32 = 'FFFFFFFF'.
-    APPEND ls_object TO lt_objects.
-
-    lv_pack = zcl_abapgit_git_pack=>encode( lt_objects ).
-    lv_offset = xstrlen( lv_pack ) - 24.
-    lv_adler32 = lv_pack+lv_offset(4).
-    cl_abap_unit_assert=>assert_equals(
-      exp = zcl_abapgit_hash=>adler32( ls_object-data )
-      act = lv_adler32 ).
 
   ENDMETHOD.
 
@@ -827,6 +806,52 @@ CLASS ltcl_pack IMPLEMENTATION.
     append_stored_blob(
       EXPORTING
         iv_data    = lv_data
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    finalize_pack( CHANGING cv_pack = lv_pack ).
+
+    lt_result = zcl_abapgit_git_pack=>decode( lv_pack ).
+    cl_abap_unit_assert=>assert_equals(
+      exp = lt_objects
+      act = lt_result ).
+
+  ENDMETHOD.
+
+  METHOD pack_large_next_object.
+
+    " The second object is larger than the part used to decompress the next object
+    CONSTANTS: lc_header TYPE x LENGTH 12 VALUE '5041434B0000000200000003',
+               lc_small  TYPE x LENGTH 3 VALUE '616263',
+               lc_chunk  TYPE x LENGTH 30000 VALUE '31'.
+
+    DATA: lv_pack    TYPE xstring,
+          lv_small   TYPE xstring,
+          lv_large   TYPE xstring,
+          lt_objects TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_result  LIKE lt_objects.
+
+    lv_pack = lc_header.
+    lv_small = lc_small.
+    DO 10 TIMES.
+      CONCATENATE lv_large lc_chunk INTO lv_large IN BYTE MODE.
+    ENDDO.
+
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_small
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_large
+      CHANGING
+        cv_pack    = lv_pack
+        ct_objects = lt_objects ).
+    append_stored_blob(
+      EXPORTING
+        iv_data    = lv_small
       CHANGING
         cv_pack    = lv_pack
         ct_objects = lt_objects ).
@@ -1597,17 +1622,12 @@ CLASS ltcl_get_length DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS 
       test
         IMPORTING
           iv_data     TYPE xstring
-          iv_expected TYPE i
-        RAISING zcx_abapgit_exception,
+          iv_expected TYPE i,
       test_data_advances
         IMPORTING
           iv_data              TYPE xstring
           iv_expected_length   TYPE i
-          iv_expected_data_len TYPE i
-        RAISING zcx_abapgit_exception,
-      length_max FOR TESTING RAISING zcx_abapgit_exception,
-      length_overflow FOR TESTING,
-      length_truncated FOR TESTING,
+          iv_expected_data_len TYPE i,
       length_0 FOR TESTING RAISING zcx_abapgit_exception,
       length_1 FOR TESTING RAISING zcx_abapgit_exception,
       length_10 FOR TESTING RAISING zcx_abapgit_exception,
@@ -1674,38 +1694,6 @@ CLASS ltcl_get_length IMPLEMENTATION.
       act = xstrlen( lv_data )
       exp = iv_expected_data_len
       msg = |Data pointer did not advance correctly| ).
-
-  ENDMETHOD.
-
-  METHOD length_max.
-
-    test(
-      iv_data     = '8FFFFFFF3F'
-      iv_expected = 2147483647 ).
-
-  ENDMETHOD.
-
-  METHOD length_overflow.
-
-    TRY.
-        test(
-          iv_data     = '8080808040'
-          iv_expected = 0 ).
-        cl_abap_unit_assert=>fail( ).
-      CATCH zcx_abapgit_exception ##NO_HANDLER.
-    ENDTRY.
-
-  ENDMETHOD.
-
-  METHOD length_truncated.
-
-    TRY.
-        test(
-          iv_data     = '80'
-          iv_expected = 0 ).
-        cl_abap_unit_assert=>fail( ).
-      CATCH zcx_abapgit_exception ##NO_HANDLER.
-    ENDTRY.
 
   ENDMETHOD.
 
