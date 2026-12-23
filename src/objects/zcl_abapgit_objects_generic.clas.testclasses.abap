@@ -1,3 +1,34 @@
+CLASS ltd_corr_insert_fails DEFINITION
+  INHERITING FROM zcl_abapgit_objects_generic
+  FOR TESTING FINAL.
+
+* Recording in the transport fails. The WHERE clause is needed for every deletion, it fails too:
+* the test never deletes anything, even if the order is wrong
+
+  PUBLIC SECTION.
+    DATA mv_delete_started TYPE abap_bool READ-ONLY.
+
+  PROTECTED SECTION.
+    METHODS corr_insert REDEFINITION.
+    METHODS get_where_clause REDEFINITION.
+
+ENDCLASS.
+
+
+CLASS ltd_corr_insert_fails IMPLEMENTATION.
+
+  METHOD corr_insert.
+    zcx_abapgit_exception=>raise( 'Locked in another request' ).
+  ENDMETHOD.
+
+  METHOD get_where_clause.
+    mv_delete_started = abap_true.
+    zcx_abapgit_exception=>raise( 'Deletion started' ).
+  ENDMETHOD.
+
+ENDCLASS.
+
+
 CLASS ltcl_test DEFINITION DEFERRED.
 CLASS zcl_abapgit_objects_generic DEFINITION LOCAL FRIENDS ltcl_test.
 CLASS ltcl_test DEFINITION FOR TESTING
@@ -7,6 +38,7 @@ CLASS ltcl_test DEFINITION FOR TESTING
   PRIVATE SECTION.
     METHODS:
       serialize FOR TESTING RAISING zcx_abapgit_exception,
+      delete_records_first FOR TESTING RAISING zcx_abapgit_exception,
       get_primary_table FOR TESTING RAISING zcx_abapgit_exception,
       get_key_fields FOR TESTING RAISING zcx_abapgit_exception,
       get_where_clause FOR TESTING RAISING zcx_abapgit_exception,
@@ -54,6 +86,36 @@ CLASS ltcl_test IMPLEMENTATION.
 
     lo_cut->serialize( li_xml ).
 * checks that it does not dump
+
+  ENDMETHOD.
+
+  METHOD delete_records_first.
+
+    DATA: lo_cut   TYPE REF TO ltd_corr_insert_fails,
+          lx_error TYPE REF TO zcx_abapgit_exception,
+          ls_item  TYPE zif_abapgit_definitions=>ty_item.
+
+    ls_item-obj_type = 'NSPC'.
+    ls_item-obj_name = '/BIC/'.
+
+    CREATE OBJECT lo_cut
+      EXPORTING
+        is_item     = ls_item
+        iv_language = zif_abapgit_definitions=>c_english.
+
+    TRY.
+        lo_cut->delete( iv_package   = 'ZTEST'
+                        iv_transport = '' ).
+        cl_abap_unit_assert=>fail( ).
+      CATCH zcx_abapgit_exception INTO lx_error.
+        cl_abap_unit_assert=>assert_equals(
+          exp = 'Locked in another request'
+          act = lx_error->get_text( ) ).
+    ENDTRY.
+
+    cl_abap_unit_assert=>assert_equals(
+      exp = abap_false
+      act = lo_cut->mv_delete_started ).
 
   ENDMETHOD.
 

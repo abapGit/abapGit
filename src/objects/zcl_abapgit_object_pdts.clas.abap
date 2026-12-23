@@ -91,8 +91,6 @@ CLASS zcl_abapgit_object_pdts DEFINITION
       RAISING
         zcx_abapgit_exception.
 
-    METHODS refresh_buffers.
-
     METHODS is_translation_language
       IMPORTING
         iv_langu      TYPE langu
@@ -434,18 +432,6 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
         CLEAR <lv_value>.
       ENDIF.
     ENDLOOP.
-
-  ENDMETHOD.
-
-
-  METHOD refresh_buffers.
-
-    CALL FUNCTION 'RH_REFRESH_HRS_BUFFER'
-      EXPORTING
-        act_otype = ms_objkey-otype
-        act_objid = ms_objkey-objid.
-
-    CALL FUNCTION 'RH_WF_OM_INDICES_TIMESTAMP_CIN'.
 
   ENDMETHOD.
 

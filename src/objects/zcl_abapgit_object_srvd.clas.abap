@@ -228,6 +228,7 @@ CLASS zcl_abapgit_object_srvd IMPLEMENTATION.
 
     IF mo_object_operator IS BOUND.
       ro_object_operator = mo_object_operator.
+      RETURN.
     ENDIF.
 
     ls_object_type-objtype_tr = 'SRVD'.
@@ -395,8 +396,6 @@ CLASS zcl_abapgit_object_srvd IMPLEMENTATION.
           RECEIVING
             result         = <lv_category>.
 
-        lo_wb_object_operator = get_wb_object_operator( ).
-
         tadir_insert( iv_package ).
 
         " exists() can return false even when a ghost WB entry remains
@@ -484,29 +483,14 @@ CLASS zcl_abapgit_object_srvd IMPLEMENTATION.
 
   METHOD zif_abapgit_object~exists.
 
-    DATA lo_object_data TYPE REF TO if_wb_object_data_model.
-    DATA lo_wb_object_operator TYPE REF TO object.
+    DATA lv_srvdname TYPE c LENGTH 40.
 
     TRY.
-        lo_wb_object_operator = get_wb_object_operator( ).
-        CALL METHOD lo_wb_object_operator->('IF_WB_OBJECT_OPERATOR~READ')
-          EXPORTING
-            data_selection = 'P'
-            version        = 'A'
-          IMPORTING
-            eo_object_data = lo_object_data.
-        rv_bool = boolc( lo_object_data IS NOT INITIAL AND lo_object_data->get_object_key( ) IS NOT INITIAL ).
-
-        IF rv_bool = abap_false.
-          CALL METHOD lo_wb_object_operator->('IF_WB_OBJECT_OPERATOR~READ')
-            EXPORTING
-              data_selection = 'P'
-              version        = 'I'
-            IMPORTING
-              eo_object_data = lo_object_data.
-          rv_bool = boolc( lo_object_data IS NOT INITIAL AND lo_object_data->get_object_key( ) IS NOT INITIAL ).
-        ENDIF.
-      CATCH cx_root.
+        SELECT SINGLE srvdname FROM ('SRVDSRC') INTO lv_srvdname
+          WHERE srvdname = ms_item-obj_name
+            AND version IN ('A', 'I').
+        rv_bool = boolc( sy-subrc = 0 ).
+      CATCH cx_sy_dynamic_osql_semantics.
         rv_bool = abap_false.
     ENDTRY.
 

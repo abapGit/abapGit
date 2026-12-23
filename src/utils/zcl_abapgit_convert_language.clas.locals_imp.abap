@@ -785,5 +785,20 @@ CLASS lcl_bcp47_language_table IMPLEMENTATION.
                            im_sap2  = 'Z1'
                            im_bcp47 = 'z1'
                            iv_text  = 'Customer reserve' ).
+
+    fill_language_mapping( im_sap1  = 'B355'
+                           im_sap2  = '3U'
+                           im_bcp47 = 'ko'
+                           iv_text  = 'Korean' ).
+
+    fill_language_mapping( im_sap1  = 'BD0B'
+                           im_sap2  = 'MK'
+                           im_bcp47 = 'mk'
+                           iv_text  = 'Macedonian' ).
+
+    fill_language_mapping( im_sap1  = 'C01A'
+                           im_sap2  = 'UZ'
+                           im_bcp47 = 'uz'
+                           iv_text  = 'Uzbek' ).
   ENDMETHOD.
 ENDCLASS.

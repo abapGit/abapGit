@@ -45,6 +45,17 @@ CLASS zcl_abapgit_objects_generic DEFINITION
     DATA mv_language TYPE spras .
 
     METHODS after_import .
+    METHODS apply_clear_logic
+      IMPORTING
+        !iv_table TYPE objsl-tobj_name
+      CHANGING
+        !ct_data  TYPE STANDARD TABLE .
+    METHODS apply_fill_logic
+      IMPORTING
+        !iv_table   TYPE objsl-tobj_name
+        !iv_package TYPE devclass
+      CHANGING
+        !ct_data    TYPE STANDARD TABLE .
     METHODS before_export .
     METHODS corr_insert
       IMPORTING
@@ -90,18 +101,6 @@ CLASS zcl_abapgit_objects_generic DEFINITION
   PRIVATE SECTION.
 
     DATA mo_field_rules TYPE REF TO zif_abapgit_field_rules .
-
-    METHODS apply_clear_logic
-      IMPORTING
-        !iv_table TYPE objsl-tobj_name
-      CHANGING
-        !ct_data  TYPE STANDARD TABLE .
-    METHODS apply_fill_logic
-      IMPORTING
-        !iv_table   TYPE objsl-tobj_name
-        !iv_package TYPE devclass
-      CHANGING
-        !ct_data    TYPE STANDARD TABLE .
 ENDCLASS.
 
 
@@ -259,6 +258,11 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
     FIELD-SYMBOLS <ls_table> LIKE LINE OF mt_object_table.
 
 
+*   Record the object first: if this fails, for example because the object is locked in the
+*   request of another user, nothing may be deleted, since the caller does not roll back
+    corr_insert( iv_package   = iv_package
+                 iv_transport = iv_transport ).
+
     lv_primary = get_primary_table( ).
 
     LOOP AT mt_object_table ASSIGNING <ls_table>.
@@ -279,9 +283,6 @@ CLASS zcl_abapgit_objects_generic IMPLEMENTATION.
         ASSERT sy-dbcnt <= 1. "Just to be on the very safe side
       ENDIF.
     ENDLOOP.
-
-    corr_insert( iv_package   = iv_package
-                 iv_transport = iv_transport ).
 
   ENDMETHOD.
 
