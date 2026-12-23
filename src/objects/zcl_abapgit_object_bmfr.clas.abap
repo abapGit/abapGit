@@ -63,7 +63,7 @@ CLASS zcl_abapgit_object_bmfr IMPLEMENTATION.
 
   METHOD get_generic.
     " transaction SBACH02
-    CREATE OBJECT ro_generic
+    CREATE OBJECT ro_generic TYPE lcl_generic
       EXPORTING
         is_item        = ms_item
         io_field_rules = get_field_rules( )
