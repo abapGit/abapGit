@@ -2413,10 +2413,9 @@ Patch.prototype.ACTION = {
   REFRESH_ALL  : "refresh_all"
 };
 
-Patch.prototype.escape = function(sFileName) {
-  return sFileName
-    .replace(/\./g, "\\.")
-    .replace(/#/g, "\\#");
+// For use inside a single quoted selector string
+Patch.prototype.escape = function(sId) {
+  return sId.replace(/[\\']/g, "\\$&");
 };
 
 Patch.prototype.preparePatch = function() {
