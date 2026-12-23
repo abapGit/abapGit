@@ -81,6 +81,13 @@ CLASS zcl_abapgit_git_pack DEFINITION
         VALUE(rv_data) TYPE xstring
       RAISING
         zcx_abapgit_exception .
+    CLASS-METHODS format_gpgsig
+      IMPORTING
+        !iv_signature    TYPE string
+      RETURNING
+        VALUE(rv_gpgsig) TYPE string
+      RAISING
+        zcx_abapgit_exception .
     CLASS-METHODS encode_tag
       IMPORTING
         !is_tag        TYPE ty_tag
@@ -314,10 +321,13 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
 
     lv_length = strlen( lv_string ).
     IF lv_length >= 6 AND lv_string+0(6) = 'gpgsig'.
-      FIND REGEX |-----END PGP SIGNATURE-----[[:space:]]+|
+      FIND REGEX |-----END [A-Z0-9 ]+-----[[:space:]]+|
         IN lv_string
         MATCH OFFSET lv_offset
         MATCH LENGTH lv_length ##REGEX_POSIX.
+      IF sy-subrc <> 0.
+        zcx_abapgit_exception=>raise( 'Malformed commit signature header' ).
+      ENDIF.
       lv_length = lv_length - 1.
       lv_length_gpgsig = lv_offset + lv_length - 7.
       lv_length = lv_offset + lv_length.
@@ -609,6 +619,39 @@ CLASS zcl_abapgit_git_pack IMPLEMENTATION.
     CONCATENATE lv_string cl_abap_char_utilities=>newline is_commit-body INTO lv_string.
 
     rv_data = zcl_abapgit_convert=>string_to_xstring_utf8( lv_string ).
+
+  ENDMETHOD.
+
+
+  METHOD format_gpgsig.
+
+    DATA: lv_last TYPE i.
+
+    rv_gpgsig = iv_signature.
+    REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>cr_lf
+      IN rv_gpgsig WITH cl_abap_char_utilities=>newline.
+
+    WHILE strlen( rv_gpgsig ) > 0.
+      lv_last = strlen( rv_gpgsig ) - 1.
+      IF rv_gpgsig+lv_last(1) <> cl_abap_char_utilities=>newline
+          AND rv_gpgsig+lv_last(1) <> ` `
+          AND rv_gpgsig+lv_last(1) <> cl_abap_char_utilities=>horizontal_tab.
+        EXIT.
+      ENDIF.
+      rv_gpgsig = substring(
+        val = rv_gpgsig
+        len = lv_last ).
+    ENDWHILE.
+
+    IF rv_gpgsig NP '-----BEGIN *-----*-----END *-----'.
+      zcx_abapgit_exception=>raise( 'Commit signature is not an armored signature' ).
+    ENDIF.
+
+* continuation lines of a header start with a space, see gitformat-signature
+    REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>newline
+      IN rv_gpgsig WITH |{ cl_abap_char_utilities=>newline } |.
+
+    rv_gpgsig = rv_gpgsig && cl_abap_char_utilities=>newline.
 
   ENDMETHOD.
 
