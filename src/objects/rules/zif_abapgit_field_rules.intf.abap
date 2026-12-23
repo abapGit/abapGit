@@ -11,6 +11,8 @@ INTERFACE zif_abapgit_field_rules PUBLIC.
       client                TYPE ty_fill_rule VALUE 'CT',
       package               TYPE ty_fill_rule VALUE 'PK',
       abap_language_version TYPE ty_fill_rule VALUE 'AL',
+      sap_release           TYPE ty_fill_rule VALUE 'SR',
+      constant              TYPE ty_fill_rule VALUE 'CO',
     END OF c_fill_rule.
 
   METHODS add
@@ -18,6 +20,7 @@ INTERFACE zif_abapgit_field_rules PUBLIC.
       iv_table       TYPE tabname
       iv_field       TYPE fieldname
       iv_fill_rule   TYPE ty_fill_rule
+      iv_constant    TYPE string OPTIONAL
     RETURNING
       VALUE(ro_self) TYPE REF TO zif_abapgit_field_rules.
 
