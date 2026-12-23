@@ -56,14 +56,37 @@ CLASS zcl_abapgit_object_bmfr IMPLEMENTATION.
     )->add(
       iv_table     = 'DF14L'
       iv_field     = 'TSTAMP'
-      iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-timestamp ).
+      iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-timestamp
+    )->add(
+      iv_table     = 'DF14L'
+      iv_field     = 'RELE'
+      iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-sap_release
+    )->add(
+      iv_table     = 'DF14L'
+      iv_field     = 'LSTRELE'
+      iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-sap_release
+    )->add(
+      iv_table     = 'DF14L'
+      iv_field     = 'AS4LOCAL'
+      iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-constant
+      iv_constant  = 'A'
+    )->add(
+      iv_table     = 'DF14T'
+      iv_field     = 'AS4LOCAL'
+      iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-constant
+      iv_constant  = 'A'
+    )->add(
+      iv_table     = 'DF14A'
+      iv_field     = 'AS4LOCAL'
+      iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-constant
+      iv_constant  = 'A' ).
 
   ENDMETHOD.
 
 
   METHOD get_generic.
     " transaction SBACH02
-    CREATE OBJECT ro_generic TYPE lcl_generic
+    CREATE OBJECT ro_generic
       EXPORTING
         is_item        = ms_item
         io_field_rules = get_field_rules( )
