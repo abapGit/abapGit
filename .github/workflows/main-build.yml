@@ -5,6 +5,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build-merged:
     runs-on: ubuntu-latest
@@ -30,13 +33,15 @@ jobs:
         publish_dir: ../build
     - name: Upload build artifact
       if: always()
-      uses: actions/upload-artifact@main
+      uses: actions/upload-artifact@v7
       with:
         name: zabapgit_standalone.abap
         path: ./zabapgit.abap
         retention-days: 7
 
   auto-tag:
+    permissions:
+      contents: write  # to push the release tag
     runs-on: ubuntu-latest
     outputs:
       pushedTag: ${{ steps.deploy-release-tag.outputs.pushedTag }}
