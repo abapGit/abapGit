@@ -20,7 +20,7 @@ jobs:
         npm run merge
         npm run merge.ci
     - name: Upload build artifact
-      uses: actions/upload-artifact@main
+      uses: actions/upload-artifact@v7
       with:
         name: zabapgit_standalone.abap
         path: ./zabapgit.abap
