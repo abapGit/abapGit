@@ -403,17 +403,13 @@ CLASS zcl_abapgit_object_clas IMPLEMENTATION.
                   CHANGING cg_data = lt_tpool_ext ).
     lt_tpool = read_tpool( lt_tpool_ext ).
 
-    lv_clsname = ms_item-obj_name.
-
     IF lines( lt_tpool ) = 0.
       " Remove text symbols that exist only in the system
-      IF lines( mi_object_oriented_object_fct->read_text_pool(
-                  iv_class_name = lv_clsname
-                  iv_language   = mv_language ) ) > 0.
-        DELETE TEXTPOOL mv_classpool_name LANGUAGE mv_language STATE 'A'.
-      ENDIF.
+      DELETE TEXTPOOL mv_classpool_name LANGUAGE mv_language STATE 'A'.
       RETURN.
     ENDIF.
+
+    lv_clsname = ms_item-obj_name.
 
     mi_object_oriented_object_fct->insert_text_pool(
       iv_class_name = lv_clsname
