@@ -882,8 +882,12 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
   METHOD write_lxe_object_text_pair.
 
     DATA:
-      lv_status TYPE lxestatprc,
-      lv_error  TYPE lxestring.
+      lv_status     TYPE lxestatprc,
+      lv_error      TYPE lxestring,
+      lt_text_pairs LIKE it_pcx_s1.
+
+    " LXE sorts the table for some types (TLGS), but importing parameters are write-protected
+    lt_text_pairs = it_pcx_s1.
 
     TRY.
         CALL FUNCTION 'LXE_OBJ_TEXT_PAIR_WRITE'
@@ -897,7 +901,7 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
             pstatus   = lv_status
             err_msg   = lv_error  " doesn't exist in NW <= 750
           TABLES
-            lt_pcx_s1 = it_pcx_s1.
+            lt_pcx_s1 = lt_text_pairs.
         IF lv_error IS NOT INITIAL.
           zcx_abapgit_exception=>raise( lv_error ).
         ENDIF.
@@ -914,7 +918,7 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
           IMPORTING
             pstatus   = lv_status
           TABLES
-            lt_pcx_s1 = it_pcx_s1.
+            lt_pcx_s1 = lt_text_pairs.
 
     ENDTRY.
 

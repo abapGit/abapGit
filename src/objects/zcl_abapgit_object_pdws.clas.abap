@@ -13,34 +13,19 @@ CLASS zcl_abapgit_object_pdws DEFINITION
     METHODS zif_abapgit_object~serialize REDEFINITION.
 
   PROTECTED SECTION.
+    METHODS get_field_rules REDEFINITION.
+
   PRIVATE SECTION.
     CONSTANTS c_transport_version TYPE swd_versio VALUE '9999'.
     CONSTANTS c_exetyp_definition TYPE swd_exetyp VALUE 'S'.
-
-    METHODS get_generic
-      RETURNING
-        VALUE(ro_generic) TYPE REF TO zcl_abapgit_objects_generic
-      RAISING
-        zcx_abapgit_exception.
-
-    METHODS get_field_rules
-      RETURNING
-        VALUE(ri_rules) TYPE REF TO zif_abapgit_field_rules.
 
     METHODS get_wfd_id
       RETURNING
         VALUE(rv_wfd_id) TYPE swd_wfd_id.
 
-    METHODS add_hrs_audit_rules
-      IMPORTING
-        ii_rules TYPE REF TO zif_abapgit_field_rules
-        iv_table TYPE tabname.
-
     METHODS activate_workflow
       RAISING
         zcx_abapgit_exception.
-
-    METHODS refresh_buffers.
 
     METHODS clear_flex_pre_content_cache.
 
@@ -83,20 +68,6 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
       CATCH cx_sy_dyn_call_error ##NO_HANDLER.
         " Older releases without CL_SWF_CNT_STRUCTURE_SERVICE
     ENDTRY.
-
-  ENDMETHOD.
-
-
-  METHOD add_hrs_audit_rules.
-
-    ii_rules->add(
-      iv_table     = iv_table
-      iv_field     = 'AEDTM'
-      iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-date
-    )->add(
-      iv_table     = iv_table
-      iv_field     = 'UNAME'
-      iv_fill_rule = zif_abapgit_field_rules=>c_fill_rule-user ).
 
   ENDMETHOD.
 
@@ -341,32 +312,9 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD get_generic.
-
-    CREATE OBJECT ro_generic TYPE lcl_generic_pdws
-      EXPORTING
-        is_item        = ms_item
-        iv_language    = mv_language
-        io_field_rules = get_field_rules( ).
-
-  ENDMETHOD.
-
-
   METHOD get_wfd_id.
 
     CONCATENATE ms_objkey-otype ms_objkey-objid INTO rv_wfd_id.
-
-  ENDMETHOD.
-
-
-  METHOD refresh_buffers.
-
-    CALL FUNCTION 'RH_REFRESH_HRS_BUFFER'
-      EXPORTING
-        act_otype = ms_objkey-otype
-        act_objid = ms_objkey-objid.
-
-    CALL FUNCTION 'RH_WF_OM_INDICES_TIMESTAMP_CIN'.
 
   ENDMETHOD.
 
@@ -404,9 +352,13 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
           lv_task     TYPE swd_step_t,
           lt_versions TYPE STANDARD TABLE OF swd_versio WITH DEFAULT KEY,
           lv_version  TYPE swd_versio,
-          ls_wfdkey   TYPE swd_wfdkey,
-          lo_generic  TYPE REF TO lcl_generic_pdws,
-          li_cts_api  TYPE REF TO zif_abapgit_cts_api.
+          ls_wfdkey   TYPE swd_wfdkey.
+
+    record_deletion( iv_package   = iv_package
+                     iv_transport = iv_transport ).
+
+*   Before the other tables, because it checks the authorization and SWD_DELETE does not
+    delete_client_data( ).
 
     lv_wfd_id = get_wfd_id( ).
     lv_task   = lv_wfd_id.
@@ -434,19 +386,6 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
           act_wfdkey = ls_wfdkey.
     ENDLOOP.
 
-*   Delete client-dependent OM infotypes (HRP*)
-    CALL FUNCTION 'RH_HRS_DELETE_HRP_CLEAN_UP'
-      EXPORTING
-        act_otype    = ms_objkey-otype
-        act_objid    = ms_objkey-objid
-        commit_flg   = abap_false
-      EXCEPTIONS
-        no_authority = 1
-        OTHERS       = 2.
-    IF sy-subrc <> 0.
-      zcx_abapgit_exception=>raise_t100( ).
-    ENDIF.
-
 *   Delete version pointer table and all container index versions
     DELETE FROM hrs1205
       WHERE otype = ms_objkey-otype
@@ -456,26 +395,10 @@ CLASS zcl_abapgit_object_pdws IMPLEMENTATION.
       WHERE otype = ms_objkey-otype
         AND objid = ms_objkey-objid.
 
-*   Delete all remaining OBJSL tables (HRS*, SWDSGLOBAL, SWF_FLEX_*, SWBRULECOU).
-*   Not via the generic DELETE, which records the object in mode 'I'.
-    lo_generic ?= get_generic( ).
-    lo_generic->delete_tables( ).
+*   Delete all remaining OBJSL tables (HRS*, SWDSGLOBAL, SWF_FLEX_*, SWBRULECOU)
+    delete_tables( ).
 
-    li_cts_api = zcl_abapgit_factory=>get_cts_api( ).
-
-    li_cts_api->insert_transport_object(
-      iv_object    = ms_item-obj_type
-      iv_obj_name  = ms_item-obj_name
-      iv_package   = iv_package
-      iv_transport = iv_transport
-      iv_language  = mv_language
-      iv_mode      = zif_abapgit_cts_api=>c_transport_mode-delete ).
-
-*   In transportable packages, TRINT_TADIR_DELETE refuses objects locked in or recorded
-*   for a request. The TADIR entry is removed when the deletion is released.
-    IF li_cts_api->is_chrec_possible_for_package( iv_package ) = abap_false.
-      tadir_delete( ).
-    ENDIF.
+    delete_tadir_if_local( iv_package ).
 
     refresh_buffers( ).
 
