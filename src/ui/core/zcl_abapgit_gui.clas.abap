@@ -296,7 +296,11 @@ CLASS zcl_abapgit_gui IMPLEMENTATION.
       lx_auth      TYPE REF TO zcx_abapgit_auth_required,
       li_handler   TYPE REF TO zif_abapgit_gui_event_handler,
       li_event     TYPE REF TO zif_abapgit_gui_event,
+      lo_timer     TYPE REF TO zcl_abapgit_timer,
       ls_handled   TYPE zif_abapgit_gui_event_handler=>ty_handling_result.
+
+    zcl_abapgit_timer=>clear_status_message( ).
+    lo_timer = zcl_abapgit_timer=>create( )->start( ).
 
     CREATE OBJECT li_event TYPE zcl_abapgit_gui_event
       EXPORTING
@@ -323,6 +327,14 @@ CLASS zcl_abapgit_gui IMPLEMENTATION.
           ls_handled-state = c_event_state-no_more_act ).
           " Restrict new page switching from modals
           ls_handled-state = c_event_state-no_more_act.
+        ENDIF.
+
+        IF ls_handled-state = c_event_state-go_back
+            OR ls_handled-state = c_event_state-go_back_to_bookmark
+            OR ls_handled-state = c_event_state-new_page_replacing.
+          " The handler completed something and may have reported it, for example a
+          " commit. Only a message from the rendering below may replace that
+          zcl_abapgit_timer=>clear_status_message( ).
         ENDIF.
 
         CASE ls_handled-state.
@@ -354,6 +366,11 @@ CLASS zcl_abapgit_gui IMPLEMENTATION.
             zcx_abapgit_exception=>raise( |Unknown action: { iv_action }| ).
         ENDCASE.
 
+        IF ls_handled-state <> c_event_state-no_more_act.
+          " A page was rendered, show how long the user waited for it in total
+          lo_timer->add_total_to_status_message( ).
+        ENDIF.
+
       CATCH zcx_abapgit_cancel ##NO_HANDLER.
         " Do nothing = c_event_state-no_more_act
       CATCH zcx_abapgit_auth_required INTO lx_auth.
@@ -369,8 +386,11 @@ CLASS zcl_abapgit_gui IMPLEMENTATION.
                   it_postdata = it_postdata ).
               ELSE.
                 " The action already changed the current page before rendering
-                " requested authentication, so only complete the rendering
+                " requested authentication, so only complete the rendering.
+                " Do not count the time the user spent in the popup
+                lo_timer->start( ).
                 render( ).
+                lo_timer->add_total_to_status_message( ).
               ENDIF.
             ELSEIF is_new_page( ls_handled-state ) = abap_true.
               " The user cancelled the popup. The new page is already the current one
