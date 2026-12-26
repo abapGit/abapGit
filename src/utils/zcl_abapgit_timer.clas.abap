@@ -40,8 +40,7 @@ CLASS zcl_abapgit_timer DEFINITION
   PROTECTED SECTION.
   PRIVATE SECTION.
 
-    CLASS-DATA gv_status_text TYPE string.
-    CLASS-DATA gv_status_result TYPE string.
+    CLASS-DATA gv_status_message TYPE string.
 
     DATA mv_text TYPE string.
     DATA mv_count TYPE i.
@@ -60,23 +59,19 @@ CLASS zcl_abapgit_timer IMPLEMENTATION.
 
   METHOD add_total_to_status_message.
 
-    DATA lv_total TYPE string.
-
-    IF gv_status_result IS INITIAL OR mv_timer IS INITIAL.
+    IF gv_status_message IS INITIAL OR mv_timer IS INITIAL.
       RETURN.
     ENDIF.
 
-    lv_total = |(total { get_runtime( ) })|.
+    rv_result = |{ gv_status_message } (total { get_runtime( ) })|.
 
-    MESSAGE s000(oo) WITH gv_status_text gv_status_result lv_total.
-
-    rv_result = |{ gv_status_text } { gv_status_result } { lv_total }|.
+    MESSAGE rv_result TYPE 'S'.
 
   ENDMETHOD.
 
 
   METHOD clear_status_message.
-    CLEAR: gv_status_text, gv_status_result.
+    CLEAR gv_status_message.
   ENDMETHOD.
 
 
@@ -108,14 +103,13 @@ CLASS zcl_abapgit_timer IMPLEMENTATION.
       rv_result = rv_result && get_runtime( ).
     ENDIF.
 
-    IF iv_output_as_status_message = abap_true.
-      gv_status_text   = mv_text.
-      gv_status_result = rv_result.
-      MESSAGE s000(oo) WITH mv_text rv_result.
-    ENDIF.
-
     IF mv_text IS NOT INITIAL.
       rv_result = |{ mv_text } { rv_result }|.
+    ENDIF.
+
+    IF iv_output_as_status_message = abap_true.
+      gv_status_message = rv_result.
+      MESSAGE rv_result TYPE 'S'.
     ENDIF.
 
   ENDMETHOD.
