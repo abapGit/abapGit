@@ -527,9 +527,7 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
 
   METHOD is_file_selectable.
 
-    DATA lt_diff TYPE zif_abapgit_definitions=>ty_diffs_tt.
-
-    FIELD-SYMBOLS <ls_diff> LIKE LINE OF lt_diff.
+    DATA ls_stats TYPE zif_abapgit_definitions=>ty_count.
 
     " Files changed only in the remote are someone else's changes, committing them would undo these
     IF is_diff-fstate = c_fstate-remote OR is_diff-o_diff IS NOT BOUND.
@@ -537,13 +535,8 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
     ENDIF.
 
     " An empty file has no line to select
-    lt_diff = is_diff-o_diff->get( ).
-    LOOP AT lt_diff ASSIGNING <ls_diff>.
-      IF is_patch_line_possible( <ls_diff> ) = abap_true.
-        rv_selectable = abap_true.
-        RETURN.
-      ENDIF.
-    ENDLOOP.
+    ls_stats = is_diff-o_diff->stats( ).
+    rv_selectable = boolc( ls_stats-insert + ls_stats-delete + ls_stats-update > 0 ).
 
   ENDMETHOD.
 
