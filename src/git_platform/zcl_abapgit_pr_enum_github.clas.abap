@@ -548,45 +548,6 @@ CLASS zcl_abapgit_pr_enum_github IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD zif_abapgit_pr_enum_provider~create_initial_branch.
-* https://docs.github.com/en/rest/repos/contents?apiVersion=2022-11-28#create-or-update-file-contents--parameters
-
-    DATA lv_owner    TYPE string.
-    DATA lv_repo     TYPE string.
-    DATA lv_url      TYPE string.
-    DATA lv_contents TYPE string.
-    DATA lv_json     TYPE string.
-    DATA li_response TYPE REF TO zif_abapgit_http_response.
-
-    lv_url = mv_repo_url && '/contents/README.md'.
-    SPLIT mv_user_and_repo AT '/' INTO lv_owner lv_repo.
-
-    lv_contents = iv_readme.
-
-    IF lv_contents IS INITIAL.
-      lv_contents = |# { to_upper( lv_repo ) }|.
-    ENDIF.
-
-    lv_json = |\{\n| &&
-              |  "message": "Initial commit",\n| &&
-              |  "content": "{ cl_http_utility=>encode_base64( lv_contents ) }",\n| &&
-              |  "branch": "{ iv_branch_name }"\n| &&
-              |\}|.
-
-    li_response = mi_http_agent->request(
-      iv_url     = lv_url
-      iv_method  = zif_abapgit_http_agent=>c_methods-put
-      iv_payload = lv_json ).
-
-    IF li_response->is_ok( ) = abap_false.
-      zcx_abapgit_exception=>raise( |Error creating initial { iv_branch_name } branch: { li_response->error( ) }| ).
-    ENDIF.
-
-    rv_branch_name = iv_branch_name.
-
-  ENDMETHOD.
-
-
   METHOD zif_abapgit_pr_enum_provider~create_repository.
 * https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#create-an-organization-repository
 

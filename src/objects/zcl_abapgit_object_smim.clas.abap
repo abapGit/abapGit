@@ -85,9 +85,11 @@ CLASS zcl_abapgit_object_smim IMPLEMENTATION.
 
     lt_files = mo_files->get_files( ).
 
+    lv_filename = build_filename( iv_filename ).
+
     READ TABLE lt_files ASSIGNING <ls_file>
         WITH KEY file
-        COMPONENTS filename = iv_filename.
+        COMPONENTS filename = lv_filename.
     IF sy-subrc <> 0.
       " Fallback to getting file name from URL
       lv_filename = build_filename( get_filename( iv_url ) ).
@@ -109,7 +111,6 @@ CLASS zcl_abapgit_object_smim IMPLEMENTATION.
 
     DATA: lv_lines   TYPE i,
           lt_strings TYPE TABLE OF string.
-
 
     SPLIT iv_url AT '/' INTO TABLE lt_strings.
     lv_lines = lines( lt_strings ).
@@ -263,7 +264,6 @@ CLASS zcl_abapgit_object_smim IMPLEMENTATION.
 
     DATA: lv_loio TYPE sdok_docid.
 
-
     lv_loio = ms_item-obj_name.
 
     SELECT SINGLE chng_user FROM smimloio INTO rv_user
@@ -283,7 +283,6 @@ CLASS zcl_abapgit_object_smim IMPLEMENTATION.
 
     DATA: li_api TYPE REF TO if_mr_api,
           lv_url TYPE skwf_url.
-
 
     TRY.
         get_url_for_io( IMPORTING ev_url = lv_url ).
@@ -314,13 +313,12 @@ CLASS zcl_abapgit_object_smim IMPLEMENTATION.
 
   METHOD zif_abapgit_object~deserialize.
 
-    DATA: lv_url      TYPE skwf_url,
-          lv_folder   TYPE abap_bool,
-
-          lv_content  TYPE xstring,
-          ls_extra    TYPE ty_extra,
-          ls_loio     TYPE skwf_io,
-          li_api      TYPE REF TO if_mr_api.
+    DATA: lv_url     TYPE skwf_url,
+          lv_folder  TYPE abap_bool,
+          lv_content TYPE xstring,
+          ls_extra   TYPE ty_extra,
+          ls_loio    TYPE skwf_io,
+          li_api     TYPE REF TO if_mr_api.
 
     li_api = cl_mime_repository_api=>if_mr_api~get_api( ).
     ls_loio-objid = ms_item-obj_name.
@@ -397,7 +395,6 @@ CLASS zcl_abapgit_object_smim IMPLEMENTATION.
   METHOD zif_abapgit_object~exists.
 
     DATA: lv_loio TYPE sdok_docid.
-
 
     lv_loio = ms_item-obj_name.
 
@@ -488,7 +485,7 @@ CLASS zcl_abapgit_object_smim IMPLEMENTATION.
           not_found          = 3
           permission_failure = 4
           OTHERS             = 5 ).
-      IF sy-subrc <> 0 AND sy-subrc <> 2 AND sy-subrc <> 3.
+      IF sy-subrc <> 0.
         zcx_abapgit_exception=>raise_t100( ).
       ENDIF.
 

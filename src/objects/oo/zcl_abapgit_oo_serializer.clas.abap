@@ -315,20 +315,15 @@ CLASS zcl_abapgit_oo_serializer IMPLEMENTATION.
 
   METHOD serialize_testclasses.
 
-    DATA ls_vseoclass TYPE vseoclass.
+    DATA lv_with_unit_tests TYPE seoclassdf-with_unit_tests.
 
-    CALL FUNCTION 'SEO_CLIF_GET'
-      EXPORTING
-        cifkey       = is_clskey
-        version      = seoc_version_active
-      IMPORTING
-        class        = ls_vseoclass
-      EXCEPTIONS
-        not_existing = 1
-        deleted      = 2
-        model_only   = 3
-        OTHERS       = 4.
-    IF sy-subrc <> 0 OR ls_vseoclass-with_unit_tests = abap_false.
+    " Read the flag directly: SEO_CLIF_GET here would fill the SEO buffer with the
+    " description in the logon language, which ZCL_ABAPGIT_OBJECT_CLAS->SERIALIZE_XML
+    " then gets back instead of the one in the main language
+    SELECT SINGLE with_unit_tests FROM seoclassdf INTO lv_with_unit_tests
+      WHERE clsname = is_clskey-clsname
+        AND version = seoc_version_active.
+    IF sy-subrc <> 0 OR lv_with_unit_tests = abap_false.
       mv_skip_testclass = abap_true.
       RETURN.
     ENDIF.

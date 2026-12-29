@@ -235,9 +235,9 @@ CLASS zcl_abapgit_gui_page_commit IMPLEMENTATION.
 
     zcl_abapgit_services_git=>get_commit_defaults(
       EXPORTING
-        ii_repo_online = mi_repo_online
+        iv_url    = mi_repo_online->get_url( )
       CHANGING
-        cs_commit      = ms_commit ).
+        cs_commit = ms_commit ).
 
     ms_commit-comment = get_comment_default( ).
 

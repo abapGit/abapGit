@@ -79,9 +79,9 @@ CLASS zcl_abapgit_transport_2_branch IMPLEMENTATION.
 
     zcl_abapgit_services_git=>get_commit_defaults(
       EXPORTING
-        ii_repo_online = ii_repo_online
+        iv_url    = ii_repo_online->get_url( )
       CHANGING
-        cs_commit      = rs_commit ).
+        cs_commit = rs_commit ).
 
     IF rs_commit-committer_name IS INITIAL.
       rs_commit-committer_name = sy-uname.

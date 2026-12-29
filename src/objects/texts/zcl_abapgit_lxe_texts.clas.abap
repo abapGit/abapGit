@@ -498,7 +498,7 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
           sapgparam_error = 1                " Error requesting profile parameter
           OTHERS          = 2.
       IF sy-subrc <> 0.
-        zcx_abapgit_exception=>raise( 'Fail to get system SYSTEM_INSTALLED_LANGUAGES' ).
+        zcx_abapgit_exception=>raise( 'Error getting installed languages' ).
       ENDIF.
 
       lt_language_filter = zcl_abapgit_factory=>get_environment( )->get_system_language_filter( ).
@@ -511,7 +511,11 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
           CONTINUE.
         ENDIF.
 
-        lv_laiso = langu_to_laiso_safe( lv_langu ).
+        TRY.
+            lv_laiso = langu_to_laiso_safe( lv_langu ).
+          CATCH zcx_abapgit_exception.
+            zcx_abapgit_exception=>raise( 'Missing language mapping for "{ lv_langu }". Please open an issue.' ).
+        ENDTRY.
         APPEND lv_laiso TO gt_installed_languages_cache.
       ENDDO.
     ENDIF.
@@ -878,8 +882,12 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
   METHOD write_lxe_object_text_pair.
 
     DATA:
-      lv_status TYPE lxestatprc,
-      lv_error  TYPE lxestring.
+      lv_status     TYPE lxestatprc,
+      lv_error      TYPE lxestring,
+      lt_text_pairs LIKE it_pcx_s1.
+
+    " LXE sorts the table for some types (TLGS), but importing parameters are write-protected
+    lt_text_pairs = it_pcx_s1.
 
     TRY.
         CALL FUNCTION 'LXE_OBJ_TEXT_PAIR_WRITE'
@@ -893,7 +901,7 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
             pstatus   = lv_status
             err_msg   = lv_error  " doesn't exist in NW <= 750
           TABLES
-            lt_pcx_s1 = it_pcx_s1.
+            lt_pcx_s1 = lt_text_pairs.
         IF lv_error IS NOT INITIAL.
           zcx_abapgit_exception=>raise( lv_error ).
         ENDIF.
@@ -910,7 +918,7 @@ CLASS zcl_abapgit_lxe_texts IMPLEMENTATION.
           IMPORTING
             pstatus   = lv_status
           TABLES
-            lt_pcx_s1 = it_pcx_s1.
+            lt_pcx_s1 = lt_text_pairs.
 
     ENDTRY.
 

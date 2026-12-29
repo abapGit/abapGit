@@ -91,8 +91,6 @@ CLASS zcl_abapgit_object_pdts DEFINITION
       RAISING
         zcx_abapgit_exception.
 
-    METHODS refresh_buffers.
-
     METHODS is_translation_language
       IMPORTING
         iv_langu      TYPE langu
@@ -438,18 +436,6 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD refresh_buffers.
-
-    CALL FUNCTION 'RH_REFRESH_HRS_BUFFER'
-      EXPORTING
-        act_otype = ms_objkey-otype
-        act_objid = ms_objkey-objid.
-
-    CALL FUNCTION 'RH_WF_OM_INDICES_TIMESTAMP_CIN'.
-
-  ENDMETHOD.
-
-
   METHOD replace_rows.
 
     DATA: lr_existing TYPE REF TO data,
@@ -589,17 +575,10 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
 
   METHOD zif_abapgit_object~delete.
 
-    CALL FUNCTION 'RH_HRS_DELETE_HRP_CLEAN_UP'
-      EXPORTING
-        act_otype    = ms_objkey-otype
-        act_objid    = ms_objkey-objid
-        commit_flg   = abap_false
-      EXCEPTIONS
-        no_authority = 1
-        OTHERS       = 2.
-    IF sy-subrc <> 0.
-      zcx_abapgit_exception=>raise_t100( ).
-    ENDIF.
+    record_deletion( iv_package   = iv_package
+                     iv_transport = iv_transport ).
+
+    delete_client_data( ).
 
     DELETE FROM hrs1000 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
     DELETE FROM hrs1002 WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
@@ -619,15 +598,7 @@ CLASS zcl_abapgit_object_pdts IMPLEMENTATION.
     DELETE FROM swdscntidx WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
     DELETE FROM hrsobject WHERE otype = ms_objkey-otype AND objid = ms_objkey-objid.
 
-    zcl_abapgit_factory=>get_cts_api( )->insert_transport_object(
-      iv_object    = ms_item-obj_type
-      iv_obj_name  = ms_item-obj_name
-      iv_package   = iv_package
-      iv_transport = iv_transport
-      iv_language  = mv_language
-      iv_mode      = zif_abapgit_cts_api=>c_transport_mode-delete ).
-
-    tadir_delete( ).
+    delete_tadir_if_local( iv_package ).
 
     refresh_buffers( ).
 

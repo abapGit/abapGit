@@ -83,6 +83,11 @@ CLASS zcl_abapgit_gui_picklist DEFINITION
         VALUE(ro_form) TYPE REF TO zcl_abapgit_html_form
       RAISING
         zcx_abapgit_exception.
+    METHODS render_search
+      IMPORTING
+        !iv_title      TYPE string
+      RETURNING
+        VALUE(rv_html) TYPE string.
     METHODS return_state
       RETURNING
         VALUE(rv_state) TYPE zif_abapgit_gui_event_handler=>ty_handling_result-state.
@@ -149,6 +154,13 @@ CLASS zcl_abapgit_gui_picklist IMPLEMENTATION.
                           format = cl_abap_format=>e_html_text ) ).
     ELSE.
       lv_title = mv_title.
+    ENDIF.
+
+    IF <lt_list> IS NOT INITIAL.
+      ro_form->freetext(
+        iv_name = 'search'
+        iv_text = render_search( lv_title ) ).
+      CLEAR lv_title.
     ENDIF.
 
     ro_form->radio(
@@ -219,6 +231,23 @@ CLASS zcl_abapgit_gui_picklist IMPLEMENTATION.
 
   METHOD is_in_page.
     rv_yes = mv_in_page.
+  ENDMETHOD.
+
+
+  METHOD render_search.
+
+    IF iv_title IS NOT INITIAL.
+      rv_html = |<label for="picklist-search">|
+             && escape( val    = iv_title
+                        format = cl_abap_format=>e_html_text )
+             && |</label>|.
+    ENDIF.
+
+    " Without a name the field is not submitted. The filtering is done in JS, see enablePicklistNavigation
+    rv_html = rv_html
+           && |<input type="text" id="picklist-search" placeholder="Search (Ctrl+F)" autocomplete="off">|
+           && |<div id="picklist-no-match" style="display: none">No matches</div>|.
+
   ENDMETHOD.
 
 

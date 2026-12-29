@@ -19,6 +19,7 @@ CLASS zcl_abapgit_field_rules DEFINITION
         tabname   TYPE tabname,
         fieldname TYPE fieldname,
         fill_rule TYPE zif_abapgit_field_rules=>ty_fill_rule,
+        constant  TYPE string,
       END OF ty_item,
       ty_items TYPE SORTED TABLE OF ty_item WITH UNIQUE KEY tabname fieldname.
 
@@ -27,6 +28,7 @@ CLASS zcl_abapgit_field_rules DEFINITION
     METHODS fill_value
       IMPORTING
         iv_rule                  TYPE zif_abapgit_field_rules=>ty_fill_rule
+        iv_constant              TYPE string OPTIONAL
         iv_package               TYPE devclass
         iv_abap_language_version TYPE uccheck OPTIONAL
       CHANGING
@@ -62,6 +64,10 @@ CLASS zcl_abapgit_field_rules IMPLEMENTATION.
         cv_value = iv_package.
       WHEN zif_abapgit_field_rules=>c_fill_rule-abap_language_version.
         cv_value = iv_abap_language_version.
+      WHEN zif_abapgit_field_rules=>c_fill_rule-sap_release.
+        cv_value = sy-saprl.
+      WHEN zif_abapgit_field_rules=>c_fill_rule-constant.
+        cv_value = iv_constant.
     ENDCASE.
   ENDMETHOD.
 
@@ -72,6 +78,7 @@ CLASS zcl_abapgit_field_rules IMPLEMENTATION.
     ls_item-tabname   = iv_table.
     ls_item-fieldname = iv_field.
     ls_item-fill_rule = iv_fill_rule.
+    ls_item-constant  = iv_constant.
     INSERT ls_item INTO TABLE mt_item.
 
     ro_self = me.
@@ -116,6 +123,7 @@ CLASS zcl_abapgit_field_rules IMPLEMENTATION.
           fill_value(
             EXPORTING
               iv_rule                  = ls_item-fill_rule
+              iv_constant              = ls_item-constant
               iv_package               = iv_package
               iv_abap_language_version = iv_abap_language_version
             CHANGING

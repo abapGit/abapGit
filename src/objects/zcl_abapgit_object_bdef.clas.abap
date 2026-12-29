@@ -271,6 +271,7 @@ CLASS zcl_abapgit_object_bdef IMPLEMENTATION.
 
     IF mi_wb_object_operator IS BOUND.
       ri_wb_object_operator = mi_wb_object_operator.
+      RETURN.
     ENDIF.
 
     ls_object_type-objtype_tr = 'BDEF'.
@@ -506,29 +507,22 @@ CLASS zcl_abapgit_object_bdef IMPLEMENTATION.
 
   METHOD zif_abapgit_object~exists.
 
-    TRY.
-        mi_persistence->get(
-          p_object_key           = mv_behaviour_definition_key
-          p_version              = 'A'
-          p_existence_check_only = abap_true ).
-        rv_bool = abap_true.
+    DATA: lv_include  TYPE progname,
+          lv_progname TYPE progname.
 
-      CATCH cx_swb_exception.
+    TRY.
+        CALL METHOD ('CL_BDEF_NAME_SERVICE')=>('GET_BD_INCLUDE')
+          EXPORTING
+            i_name    = ms_item-obj_name
+          RECEIVING
+            r_include = lv_include.
+        SELECT SINGLE progname FROM reposrc INTO lv_progname
+          WHERE progname = lv_include
+            AND r3state IN ('A', 'I').
+        rv_bool = boolc( sy-subrc = 0 ).
+      CATCH cx_sy_dyn_call_error.
         rv_bool = abap_false.
     ENDTRY.
-
-    IF rv_bool = abap_false.
-      TRY.
-          mi_persistence->get(
-            p_object_key           = mv_behaviour_definition_key
-            p_version              = 'I'
-            p_existence_check_only = abap_true ).
-          rv_bool = abap_true.
-
-        CATCH cx_swb_exception.
-          rv_bool = abap_false.
-      ENDTRY.
-    ENDIF.
 
   ENDMETHOD.
 

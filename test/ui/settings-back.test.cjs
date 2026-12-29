@@ -25,6 +25,7 @@ function settingsPage(webgui, routingInFields, value) {
   };
   function element(nodeName, attributes, click) {
     return { nodeName, type: attributes.type, href: attributes.href, title: '', click,
+      classList: { contains() { return false; } },
       getAttribute(name) { return attributes[name] ?? null; } };
   }
   const toolbar = element('A', { href: '#', onclick: true }, () =>

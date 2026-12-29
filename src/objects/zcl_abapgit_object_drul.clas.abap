@@ -210,6 +210,7 @@ CLASS zcl_abapgit_object_drul IMPLEMENTATION.
 
     IF mi_wb_object_operator IS BOUND.
       ri_wb_object_operator = mi_wb_object_operator.
+      RETURN.
     ENDIF.
 
     ls_object_type-objtype_tr = 'DRUL'.

@@ -213,6 +213,17 @@ test('an empty modal never falls back to hints on the page behind it', () => {
   assert.deepEqual(p.actions, []);
 });
 
+test('filtered-out picklist radios receive no hints', () => {
+  const hidden = node('INPUT', { type: 'radio', nextElementSibling: node('LABEL', { style: { display: 'none' } }) });
+  const visible = node('INPUT', { type: 'radio', nextElementSibling: node('LABEL', { style: { display: '' } }) });
+  const p = page([hidden, visible]);
+  p.key('f');
+  assert.equal(hidden.nextElementSibling.children.length, 0);
+  assert.equal(visible.nextElementSibling.children.length, 1);
+  assert.equal(p.hints.hintsMap.last - p.hints.hintsMap.first + 1, 1);
+  assert.equal(p.hints.hintsMap[p.hints.hintsMap.first].parent, visible);
+});
+
 test('hint scope is refreshed when a modal opens and closes', () => {
   const background = node('A'), modal = node('A');
   const p = page([background, modal]);

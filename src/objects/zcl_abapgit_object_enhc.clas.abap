@@ -139,12 +139,14 @@ CLASS zcl_abapgit_object_enhc IMPLEMENTATION.
 
   METHOD zif_abapgit_object~exists.
 
+    DATA lv_name TYPE c LENGTH 40.
+
     TRY.
-        cl_enh_factory=>load_enhancement_composite(
-          name = mv_composite_id
-          lock = abap_false ).
-        rv_bool = abap_true.
-      CATCH cx_enh_root.
+        SELECT SINGLE enhcomposite FROM ('ENHCOMPHEADER') INTO lv_name
+          WHERE enhcomposite = mv_composite_id
+            AND version IN ('A', 'I').
+        rv_bool = boolc( sy-subrc = 0 ).
+      CATCH cx_sy_dynamic_osql_semantics.
         rv_bool = abap_false.
     ENDTRY.
 

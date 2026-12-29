@@ -404,6 +404,8 @@ CLASS zcl_abapgit_object_clas IMPLEMENTATION.
     lt_tpool = read_tpool( lt_tpool_ext ).
 
     IF lines( lt_tpool ) = 0.
+      " Remove text symbols that exist only in the system
+      DELETE TEXTPOOL mv_classpool_name LANGUAGE mv_language STATE 'A'.
       RETURN.
     ENDIF.
 

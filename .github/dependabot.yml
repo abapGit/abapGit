@@ -1,0 +1,22 @@
+version: 2
+updates:
+# everything is grouped, so there is at most one open pull request per ecosystem
+- package-ecosystem: npm
+  directories:
+  - "/"
+  - "/test/gitea"
+  schedule:
+    interval: monthly
+  versioning-strategy: increase
+  groups:
+    npm-dependencies:
+      patterns:
+      - "*"
+- package-ecosystem: github-actions
+  directory: "/"
+  schedule:
+    interval: monthly
+  groups:
+    github-actions:
+      patterns:
+      - "*"

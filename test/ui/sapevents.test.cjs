@@ -58,6 +58,25 @@ test("Enter finds and clicks a WebGUI dialog command with a rewritten href", () 
   assert.match(command.title, /\[Enter\]/);
 });
 
+for (const enabled of [true, false]) {
+  test(`repository overview hotkey ${enabled ? "clicks the enabled" : "ignores the hidden"} action link, never the one in a row`, () => {
+    const action = element("A", { "data-sapevent": "git_branch_switch?key=#", class: "action_link" });
+    const row = element("A", { "data-sapevent": "git_branch_switch?key=1" });
+    action.parentElement = element("LI", { class: enabled ? "action_link enabled" : "action_link" });
+    const context = page([action, row]);
+    let clicks = 0;
+    let prevented = false;
+    action.click = () => clicks++;
+    row.click = () => assert.fail("row link clicked");
+    const hotkeys = new context.Hotkeys({ b: "git_branch_switch" });
+    hotkeys.onkeydown({ key: "b", preventDefault() { prevented = true; } });
+    assert.equal(clicks, enabled ? 1 : 0);
+    assert.equal(prevented, true);
+    assert.match(action.title, /\[b\]/);
+    assert.equal(row.title, "");
+  });
+}
+
 test("Ctrl+Shift+Enter submits the patch command from a text field only once", () => {
   const command = element("A", { "data-sapevent": "commit_patch", href: "https://host/webgui#" });
   const context = page([command]);
