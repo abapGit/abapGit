@@ -339,6 +339,11 @@ CLASS zcl_abapgit_code_inspector IMPLEMENTATION.
 
     FIELD-SYMBOLS <ls_code_inspector> LIKE LINE OF gt_code_inspector.
 
+    IF ii_code_inspector IS NOT BOUND.
+      DELETE TABLE gt_code_inspector WITH TABLE KEY package = iv_package.
+      RETURN.
+    ENDIF.
+
     READ TABLE gt_code_inspector ASSIGNING <ls_code_inspector> WITH TABLE KEY package = iv_package.
     IF sy-subrc <> 0.
       ls_code_inspector-package = iv_package.
@@ -411,6 +416,10 @@ CLASS zcl_abapgit_code_inspector IMPLEMENTATION.
           ls_result  LIKE LINE OF rt_list,
           lo_timer   TYPE REF TO zcl_abapgit_timer,
           lx_error   TYPE REF TO zcx_abapgit_exception.
+
+    IF iv_save = abap_true.
+      CLEAR mv_success.
+    ENDIF.
 
     TRY.
         lo_set = create_objectset( ).
