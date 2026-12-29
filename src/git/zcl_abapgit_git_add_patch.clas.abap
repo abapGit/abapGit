@@ -30,6 +30,9 @@ CLASS zcl_abapgit_git_add_patch DEFINITION
       mt_patch             TYPE string_table,
       mv_new               TYPE xstring,
       mv_old               TYPE xstring,
+      mv_last_new          TYPE i,
+      mv_last_old          TYPE i,
+      mv_starts_with_new   TYPE abap_bool,
       mv_ends_with_newline TYPE abap_bool.
 
     METHODS:
@@ -50,11 +53,26 @@ CLASS zcl_abapgit_git_add_patch DEFINITION
         RETURNING
           VALUE(rv_yes) TYPE abap_bool,
 
+      find_last_lines,
+
+      has_marker
+        IMPORTING
+          iv_data              TYPE xstring
+          iv_other             TYPE xstring
+        RETURNING
+          VALUE(rv_has_marker) TYPE abap_bool,
+
       without_marker
         IMPORTING
           iv_line        TYPE string
         RETURNING
-          VALUE(rv_line) TYPE string.
+          VALUE(rv_line) TYPE string,
+
+      restore_bom
+        IMPORTING
+          iv_patch        TYPE xstring
+        RETURNING
+          VALUE(rv_patch) TYPE xstring.
 ENDCLASS.
 
 
@@ -66,25 +84,17 @@ CLASS ZCL_ABAPGIT_GIT_ADD_PATCH IMPLEMENTATION.
 
     " The last line of the result keeps the ending it has in the file it comes from. It has a
     " newline there unless it is also the last line of that file
-    DATA lv_last_new TYPE i.
-    DATA lv_last_old TYPE i.
-
     FIELD-SYMBOLS <ls_diff> LIKE LINE OF mt_diff.
-
-    LOOP AT mt_diff ASSIGNING <ls_diff>.
-      IF <ls_diff>-new_num IS NOT INITIAL.
-        lv_last_new = sy-tabix.
-      ENDIF.
-      IF <ls_diff>-old_num IS NOT INITIAL.
-        lv_last_old = sy-tabix.
-      ENDIF.
-    ENDLOOP.
 
     mv_ends_with_newline = abap_true.
 
-    IF iv_from_new = abap_false AND iv_last_line = lv_last_old.
+    IF iv_last_line = 0.
+      RETURN. " all lines deleted
+    ENDIF.
+
+    IF iv_from_new = abap_false AND iv_last_line = mv_last_old.
       mv_ends_with_newline = ends_with_newline( mv_old ).
-    ELSEIF iv_last_line = lv_last_new.
+    ELSEIF iv_last_line = mv_last_new.
       " Also an unchanged line followed by deleted lines only
       READ TABLE mt_diff ASSIGNING <ls_diff> INDEX iv_last_line.
       IF iv_from_new = abap_true OR <ls_diff>-result = zif_abapgit_definitions=>c_diff-unchanged.
@@ -101,8 +111,18 @@ CLASS ZCL_ABAPGIT_GIT_ADD_PATCH IMPLEMENTATION.
     DATA lv_last_line TYPE i.
     DATA lv_from_new TYPE abap_bool.
     DATA lv_last_from_new TYPE abap_bool.
+    DATA lv_marker_new TYPE abap_bool.
+    DATA lv_marker_old TYPE abap_bool.
+    DATA lv_line TYPE string.
 
     FIELD-SYMBOLS: <ls_diff> LIKE LINE OF mt_diff.
+
+    find_last_lines( ).
+
+    lv_marker_new = has_marker( iv_data  = mv_new
+                                iv_other = mv_old ).
+    lv_marker_old = has_marker( iv_data  = mv_old
+                                iv_other = mv_new ).
 
     LOOP AT mt_diff ASSIGNING <ls_diff>.
 
@@ -138,10 +158,21 @@ CLASS ZCL_ABAPGIT_GIT_ADD_PATCH IMPLEMENTATION.
       ENDCASE.
 
       IF lv_from_new = abap_true.
-        INSERT without_marker( <ls_diff>-new ) INTO TABLE rt_patch.
+        lv_line = <ls_diff>-new.
+        IF lv_marker_new = abap_true AND lv_index = mv_last_new.
+          lv_line = without_marker( lv_line ).
+        ENDIF.
       ELSE.
-        INSERT without_marker( <ls_diff>-old ) INTO TABLE rt_patch.
+        lv_line = <ls_diff>-old.
+        IF lv_marker_old = abap_true AND lv_index = mv_last_old.
+          lv_line = without_marker( lv_line ).
+        ENDIF.
       ENDIF.
+
+      IF rt_patch IS INITIAL.
+        mv_starts_with_new = lv_from_new.
+      ENDIF.
+      INSERT lv_line INTO TABLE rt_patch.
       lv_last_line = lv_index.
       lv_last_from_new = lv_from_new.
 
@@ -170,10 +201,60 @@ CLASS ZCL_ABAPGIT_GIT_ADD_PATCH IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD find_last_lines.
+
+    FIELD-SYMBOLS <ls_diff> LIKE LINE OF mt_diff.
+
+    LOOP AT mt_diff ASSIGNING <ls_diff>.
+      IF <ls_diff>-new_num IS NOT INITIAL.
+        mv_last_new = sy-tabix.
+      ENDIF.
+      IF <ls_diff>-old_num IS NOT INITIAL.
+        mv_last_old = sy-tabix.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD has_marker.
+
+    " The diff appends a form feed to a last line without newline when only the other side
+    " has a newline. It marks the diff and is not part of the file
+    IF iv_data IS NOT INITIAL AND iv_other IS NOT INITIAL AND ends_with_newline( iv_data ) = abap_false.
+      rv_has_marker = ends_with_newline( iv_other ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD restore_bom.
+
+    " In non-Unicode systems the diff has no byte order mark. The first line keeps the one of
+    " the file it comes from
+    DATA lv_source TYPE xstring.
+
+    rv_patch = iv_patch.
+
+    IF mv_starts_with_new = abap_true.
+      lv_source = mv_new.
+    ELSE.
+      lv_source = mv_old.
+    ENDIF.
+
+    IF xstrlen( lv_source ) < 3 OR lv_source(3) <> cl_abap_char_utilities=>byte_order_mark_utf8.
+      RETURN.
+    ENDIF.
+
+    IF xstrlen( rv_patch ) < 3 OR rv_patch(3) <> cl_abap_char_utilities=>byte_order_mark_utf8.
+      CONCATENATE cl_abap_char_utilities=>byte_order_mark_utf8 rv_patch INTO rv_patch IN BYTE MODE.
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD without_marker.
 
-    " zcl_abapgit_diff_std appends a form feed to a last line without newline
-    " when only the other side has one. It marks the diff, not the file
     DATA lv_length TYPE i.
 
     rv_line = iv_line.
@@ -222,7 +303,7 @@ CLASS ZCL_ABAPGIT_GIT_ADD_PATCH IMPLEMENTATION.
       lv_string = lv_string && cl_abap_char_utilities=>newline.
     ENDIF.
 
-    rv_patch_binary = zcl_abapgit_convert=>string_to_xstring_utf8( lv_string ).
+    rv_patch_binary = restore_bom( zcl_abapgit_convert=>string_to_xstring_utf8( lv_string ) ).
 
   ENDMETHOD.
 ENDCLASS.

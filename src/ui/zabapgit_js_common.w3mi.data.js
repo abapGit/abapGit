@@ -2422,6 +2422,38 @@ Patch.prototype.preparePatch = function() {
   this.registerClickHandlerForFiles();
   this.registerClickHandlerForSections();
   this.registerClickHandlerForLines();
+  this.updateParentCheckboxes(document.querySelectorAll(this.buildSelectorInputStartsWithId(PatchLine.prototype.ID)));
+};
+
+// A section or file is ticked if all its lines are, and indeterminate if only some are
+Patch.prototype.updateParentCheckboxes = function(elLines) {
+  var oParents = {};
+
+  [].forEach.call(elLines, function(elLine) {
+    var oMatch = elLine.id.match(/^patch_line_(.*)_(\d+)_\d+$/);
+    if (!oMatch) return;
+
+    [
+      PatchFile.prototype.ID + "_" + oMatch[1],
+      PatchSection.prototype.ID + "_" + oMatch[1] + "_" + oMatch[2]
+    ].forEach(function(sId) {
+      oParents[sId] = oParents[sId] || { lines: 0, checked: 0 };
+      oParents[sId].lines++;
+      if (elLine.checked) oParents[sId].checked++;
+    });
+  });
+
+  Object.keys(oParents).forEach(function(sId) {
+    var elParent = document.getElementById(sId);
+    var oCount   = oParents[sId];
+    if (!elParent) return;
+    elParent.checked       = oCount.checked === oCount.lines;
+    elParent.indeterminate = oCount.checked > 0 && oCount.checked < oCount.lines;
+  });
+};
+
+Patch.prototype.updateParentsInFile = function(sFile) {
+  this.updateParentCheckboxes(this.getAllLineCheckboxesForFile({ id: PatchFile.prototype.ID + "_" + sFile }));
 };
 
 Patch.prototype.buildSelectorInputStartsWithId = function(sId) {
@@ -2506,16 +2538,20 @@ Patch.prototype.onClickFileCheckbox = function(oEvent) {
   [].forEach.call(elAllSectionCheckboxesOfFile, function(elem) {
     elem.checked = elCheckbox.checked;
   }.bind(this));
+
+  this.updateParentsInFile(oFile.file_name);
 };
 
 Patch.prototype.onClickSectionCheckbox = function(oEvent) {
   var elSrcElement = this.getToggledCheckbox(oEvent);
   var oSection     = new PatchSection(elSrcElement.id);
   this.clickAllLineCheckboxesInSection(oSection, elSrcElement.checked);
+  this.updateParentsInFile(oSection.file_name);
 };
 
 Patch.prototype.onClickLineCheckbox = function(oEvent) {
-  this.getToggledCheckbox(oEvent);
+  var elCheckbox = this.getToggledCheckbox(oEvent);
+  this.updateParentsInFile(elCheckbox.id.match(/^patch_line_(.*)_\d+_\d+$/)[1]);
 };
 
 Patch.prototype.clickAllLineCheckboxesInSection = function(oSection, bChecked) {

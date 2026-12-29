@@ -32,6 +32,8 @@ CLASS ltcl_calculate_patch DEFINITION FINAL FOR TESTING
       last_lines_deleted FOR TESTING RAISING cx_static_check,
       last_lines_not_deleted FOR TESTING RAISING cx_static_check,
       all_lines_deleted FOR TESTING RAISING cx_static_check,
+      form_feed_in_file_is_kept FOR TESTING RAISING cx_static_check,
+      bom_is_kept FOR TESTING RAISING cx_static_check,
 
       unknown_result_type FOR TESTING RAISING cx_static_check.
 
@@ -47,7 +49,12 @@ CLASS ltcl_calculate_patch DEFINITION FINAL FOR TESTING
           iv_short      TYPE zif_abapgit_definitions=>ty_diff-short DEFAULT 'X'
           iv_beacon     TYPE zif_abapgit_definitions=>ty_diff-beacon DEFAULT 1,
 
-      when_patch_is_calculated,
+      when_patch_is_calculated
+        IMPORTING
+          iv_new TYPE string OPTIONAL
+          iv_old TYPE string OPTIONAL
+        RAISING
+          zcx_abapgit_exception,
 
       then_patch_should_be
         IMPORTING
@@ -693,7 +700,9 @@ CLASS ltcl_calculate_patch IMPLEMENTATION.
                 iv_old_num    = '     '
                 iv_old        = ' ' ).
 
-    when_patch_is_calculated( ).
+    when_patch_is_calculated(
+      iv_new = |a\nb\nc\n|
+      iv_old = |a\nb| ).
 
     cl_abap_unit_assert=>assert_equals(
       act = lines( mt_patch )
@@ -727,7 +736,9 @@ CLASS ltcl_calculate_patch IMPLEMENTATION.
 
     CREATE OBJECT lo_patch
       EXPORTING
-        it_diff = lo_diff->get( ).
+        it_diff = lo_diff->get( )
+        iv_new  = zcl_abapgit_convert=>string_to_xstring_utf8( lv_new )
+        iv_old  = zcl_abapgit_convert=>string_to_xstring_utf8( lv_old ).
     lv_patched = zcl_abapgit_convert=>xstring_to_string_utf8( lo_patch->get_patch_binary( ) ).
 
     cl_abap_unit_assert=>assert_equals(
@@ -851,6 +862,52 @@ CLASS ltcl_calculate_patch IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD form_feed_in_file_is_kept.
+
+    DATA lv_form_feed TYPE string.
+
+    lv_form_feed = cl_abap_char_utilities=>form_feed.
+
+    " Also in the last line, before the form feed the diff adds there
+    cl_abap_unit_assert=>assert_equals(
+      act = patch_content( iv_old      = |a{ lv_form_feed }\nb\nc{ lv_form_feed }|
+                           iv_new      = |a{ lv_form_feed }\nx\nd{ lv_form_feed }\n|
+                           iv_tick_new = 2 )
+      exp = |a{ lv_form_feed }\nx\nc{ lv_form_feed }| ).
+
+  ENDMETHOD.
+
+
+  METHOD bom_is_kept.
+
+    DATA li_diff TYPE REF TO zif_abapgit_diff.
+    DATA lo_patch TYPE REF TO zcl_abapgit_git_add_patch.
+    DATA lv_old TYPE xstring.
+    DATA lv_new TYPE xstring.
+
+    " In non-Unicode systems the diff has no byte order mark, only the files have
+    lv_old = zcl_abapgit_convert=>string_to_xstring_utf8( |a\nb\nc\n| ).
+    lv_new = zcl_abapgit_convert=>string_to_xstring_utf8( |x\nb\ny\n| ).
+    li_diff = zcl_abapgit_diff_factory=>get( )->create(
+      iv_new = lv_new
+      iv_old = lv_old ).
+    li_diff->set_patch_new(
+      iv_line_new   = 3
+      iv_patch_flag = abap_true ).
+
+    CREATE OBJECT lo_patch
+      EXPORTING
+        it_diff = li_diff->get( )
+        iv_new  = lv_new
+        iv_old  = zcl_abapgit_convert=>string_to_xstring_utf8_bom( |a\nb\nc\n| ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lo_patch->get_patch_binary( )
+      exp = zcl_abapgit_convert=>string_to_xstring_utf8_bom( |a\nb\ny\n| ) ).
+
+  ENDMETHOD.
+
+
   METHOD given_diff.
 
     DATA: ls_diff LIKE LINE OF mt_diff.
@@ -874,7 +931,9 @@ CLASS ltcl_calculate_patch IMPLEMENTATION.
 
     CREATE OBJECT lo_git_add_patch
       EXPORTING
-        it_diff = mt_diff.
+        it_diff = mt_diff
+        iv_new  = zcl_abapgit_convert=>string_to_xstring_utf8( iv_new )
+        iv_old  = zcl_abapgit_convert=>string_to_xstring_utf8( iv_old ).
 
     TRY.
         mt_patch = lo_git_add_patch->get_patch( ).

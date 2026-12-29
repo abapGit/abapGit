@@ -863,6 +863,7 @@ CLASS ltcl_selection DEFINITION FINAL FOR TESTING
     METHODS similar_filenames FOR TESTING RAISING cx_static_check.
     METHODS remote_only_is_refused FOR TESTING RAISING cx_static_check.
     METHODS remote_only_has_no_checkbox FOR TESTING RAISING cx_static_check.
+    METHODS empty_file_has_no_checkbox FOR TESTING RAISING cx_static_check.
     METHODS view_option_keeps_ticks FOR TESTING RAISING cx_static_check.
     METHODS ignore_option_is_review_only FOR TESTING RAISING cx_static_check.
     METHODS refresh_drops_changed_line FOR TESTING RAISING cx_static_check.
@@ -1203,6 +1204,20 @@ CLASS ltcl_selection IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       act = has_file_checkbox( 'a.abap' )
       exp = abap_true ).
+    cl_abap_unit_assert=>assert_equals(
+      act = has_file_checkbox( 'b.abap' )
+      exp = abap_false ).
+
+  ENDMETHOD.
+
+  METHOD empty_file_has_no_checkbox.
+
+    mo_fixture->set_file(
+      iv_filename = 'b.abap'
+      iv_local    = utf8( `` )
+      iv_lstate   = zif_abapgit_definitions=>c_state-added ).
+    mo_fixture->load( ).
+
     cl_abap_unit_assert=>assert_equals(
       act = has_file_checkbox( 'b.abap' )
       exp = abap_false ).
