@@ -639,6 +639,10 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
         CONTINUE. " e.g. binary files, or now changed only in the remote
       ENDIF.
 
+      IF <ls_diff_file_old>-lstate <> <ls_diff_file>-lstate.
+        CONTINUE. " e.g. an emptied file is now deleted
+      ENDIF.
+
       lt_diff_old = <ls_diff_file_old>-o_diff->get( ).
 
       LOOP AT lt_diff_old ASSIGNING <ls_diff_old>

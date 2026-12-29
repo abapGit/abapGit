@@ -868,6 +868,7 @@ CLASS ltcl_selection DEFINITION FINAL FOR TESTING
     METHODS ignore_option_is_review_only FOR TESTING RAISING cx_static_check.
     METHODS refresh_drops_changed_line FOR TESTING RAISING cx_static_check.
     METHODS becomes_binary FOR TESTING RAISING cx_static_check.
+    METHODS becomes_deleted FOR TESTING RAISING cx_static_check.
     METHODS becomes_remote_only FOR TESTING RAISING cx_static_check.
     METHODS utf8
       IMPORTING
@@ -1280,6 +1281,30 @@ CLASS ltcl_selection IMPLEMENTATION.
       iv_local    = utf8( |b newer\n| )
       iv_remote   = utf8( |b old\n| )
       iv_lstate   = zif_abapgit_definitions=>c_state-modified ).
+    send( iv_action   = 'refresh_local'
+          iv_selected = lv_selected ).
+
+    assert_nothing_selected( ).
+
+  ENDMETHOD.
+
+  METHOD becomes_deleted.
+
+    " The user selected to empty the file, not to delete it. The lines are the same
+    DATA lv_selected TYPE string.
+
+    mo_fixture->set_file(
+      iv_filename = 'b.abap'
+      iv_local    = utf8( `` )
+      iv_remote   = utf8( |b old\n| )
+      iv_lstate   = zif_abapgit_definitions=>c_state-modified ).
+    mo_fixture->load( ).
+    lv_selected = mo_fixture->get_line_id( iv_filename = 'b.abap'
+                                           iv_line     = 'b old' ).
+    mo_fixture->set_file(
+      iv_filename = 'b.abap'
+      iv_remote   = utf8( |b old\n| )
+      iv_lstate   = zif_abapgit_definitions=>c_state-deleted ).
     send( iv_action   = 'refresh_local'
           iv_selected = lv_selected ).
 
