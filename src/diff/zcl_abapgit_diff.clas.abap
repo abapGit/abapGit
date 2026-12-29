@@ -196,7 +196,8 @@ CLASS zcl_abapgit_diff IMPLEMENTATION.
                     WHERE old     = is_diff_old-old
                       AND new     = is_diff_old-new
                       AND new_num = is_diff_old-new_num
-                      AND old_num = is_diff_old-old_num.
+                      AND old_num = is_diff_old-old_num
+                      AND result  = is_diff_old-result.
 
       <ls_diff>-patch_flag = iv_patch_flag.
       EXIT.

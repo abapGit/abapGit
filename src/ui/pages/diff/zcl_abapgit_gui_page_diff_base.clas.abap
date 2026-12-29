@@ -62,21 +62,6 @@ CLASS zcl_abapgit_gui_page_diff_base DEFINITION
       RETURNING
         VALUE(rv_page_layout) TYPE string.
 
-    CLASS-METHODS get_normalized_fname_with_path
-      IMPORTING
-        !is_diff           TYPE zif_abapgit_gui_diff=>ty_file_diff
-      RETURNING
-        VALUE(rv_filename) TYPE string .
-    CLASS-METHODS normalize_path
-      IMPORTING
-        !iv_path             TYPE string
-      RETURNING
-        VALUE(rv_normalized) TYPE string .
-    CLASS-METHODS normalize_filename
-      IMPORTING
-        !iv_filename         TYPE string
-      RETURNING
-        VALUE(rv_normalized) TYPE string .
     METHODS add_menu_end
       IMPORTING
         !io_menu TYPE REF TO zcl_abapgit_html_toolbar .
@@ -129,9 +114,13 @@ CLASS zcl_abapgit_gui_page_diff_base DEFINITION
         it_diff_files_old TYPE zif_abapgit_gui_diff=>ty_file_diffs
       RETURNING
         VALUE(rt_files)   TYPE zif_abapgit_definitions=>ty_stage_tt.
+    METHODS is_review_only
+      RETURNING
+        VALUE(rv_review_only) TYPE abap_bool .
     METHODS add_view_sub_menu
       IMPORTING
-        io_menu TYPE REF TO zcl_abapgit_html_toolbar .
+        io_menu TYPE REF TO zcl_abapgit_html_toolbar
+        iv_typ  TYPE c DEFAULT zif_abapgit_html=>c_action_type-sapevent .
     METHODS append_diff
       IMPORTING
         !it_remote TYPE zif_abapgit_git_definitions=>ty_files_tt
@@ -208,7 +197,7 @@ CLASS zcl_abapgit_gui_page_diff_base DEFINITION
     METHODS render_line_split
       IMPORTING
         !is_diff_line  TYPE zif_abapgit_definitions=>ty_diff
-        !iv_filename   TYPE string
+        !iv_file_id    TYPE string
         !iv_fstate     TYPE ty_char1
         !iv_index      TYPE sy-tabix
       RETURNING
@@ -419,22 +408,32 @@ CLASS zcl_abapgit_gui_page_diff_base IMPLEMENTATION.
     ENDIF.
 
     lo_sub_view->add( iv_txt = lv_txt
-                      iv_act = c_actions-toggle_hide_diffs ).
+                      iv_act = c_actions-toggle_hide_diffs
+                      iv_id  = c_actions-toggle_hide_diffs
+                      iv_typ = iv_typ ).
 
     lo_sub_view->add( iv_txt = 'Show Hidden Characters'
                       iv_act = c_actions-toggle_hidden_chars
+                      iv_id  = c_actions-toggle_hidden_chars
+                      iv_typ = iv_typ
                       iv_chk = ms_view-hidden_chars ).
 
     lo_sub_view->add( iv_txt = 'Ignore Whitespace'
                       iv_act = c_actions-toggle_ignore_indent
+                      iv_id  = c_actions-toggle_ignore_indent
+                      iv_typ = iv_typ
                       iv_chk = ms_view-ignore_indent ).
 
     lo_sub_view->add( iv_txt = 'Ignore Comments'
                       iv_act = c_actions-toggle_ignore_comments
+                      iv_id  = c_actions-toggle_ignore_comments
+                      iv_typ = iv_typ
                       iv_chk = ms_view-ignore_comments ).
 
     lo_sub_view->add( iv_txt = 'Ignore Pretty-Print Case'
                       iv_act = c_actions-toggle_ignore_case
+                      iv_id  = c_actions-toggle_ignore_case
+                      iv_typ = iv_typ
                       iv_chk = ms_view-ignore_case ).
 
     io_menu->add( iv_txt = 'View'
@@ -475,12 +474,15 @@ CLASS zcl_abapgit_gui_page_diff_base IMPLEMENTATION.
     ENDIF.
 
     APPEND INITIAL LINE TO mt_diff_files ASSIGNING <ls_diff>.
+    <ls_diff>-id       = |{ lines( mt_diff_files ) }|.
     <ls_diff>-path     = is_status-path.
     <ls_diff>-filename = is_status-filename.
     <ls_diff>-obj_type = is_status-obj_type.
     <ls_diff>-obj_name = is_status-obj_name.
     <ls_diff>-lstate   = is_status-lstate.
     <ls_diff>-rstate   = is_status-rstate.
+    <ls_diff>-local_data  = <ls_local>-file-data.
+    <ls_diff>-remote_data = <ls_remote>-data.
 
     IF <ls_diff>-lstate IS NOT INITIAL AND <ls_diff>-rstate IS NOT INITIAL.
       <ls_diff>-fstate = c_fstate-both.
@@ -696,15 +698,6 @@ CLASS zcl_abapgit_gui_page_diff_base IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD get_normalized_fname_with_path.
-
-    rv_filename = normalize_path( is_diff-path )
-               && `_`
-               && normalize_filename( is_diff-filename ).
-
-  ENDMETHOD.
-
-
   METHOD get_page_layout.
 
     TRY.
@@ -775,6 +768,16 @@ CLASS zcl_abapgit_gui_page_diff_base IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD is_review_only.
+
+    " With differences ignored, the diff does not contain all changes. Lines cannot be selected then
+    rv_review_only = boolc( ms_view-ignore_indent = abap_true
+                         OR ms_view-ignore_comments = abap_true
+                         OR ms_view-ignore_case = abap_true ).
+
+  ENDMETHOD.
+
+
   METHOD modify_files_before_diff_calc.
 
     DATA ls_file LIKE LINE OF rt_files.
@@ -790,26 +793,6 @@ CLASS zcl_abapgit_gui_page_diff_base IMPLEMENTATION.
       MOVE-CORRESPONDING <ls_diff_file_old> TO ls_file-file.
       INSERT ls_file INTO TABLE rt_files.
     ENDLOOP.
-
-  ENDMETHOD.
-
-
-  METHOD normalize_filename.
-
-    rv_normalized = replace( val  = iv_filename
-                             sub  = '.'
-                             occ  = 0
-                             with = '_' ).
-
-  ENDMETHOD.
-
-
-  METHOD normalize_path.
-
-    rv_normalized = replace( val  = iv_path
-                             sub  = '/'
-                             occ  = 0
-                             with = '_' ).
 
   ENDMETHOD.
 
@@ -1129,7 +1112,7 @@ CLASS zcl_abapgit_gui_page_diff_base IMPLEMENTATION.
         ri_html->add( render_line_unified( is_diff_line = <ls_diff> ) ).
       ELSE.
         ri_html->add( render_line_split( is_diff_line = <ls_diff>
-                                         iv_filename  = get_normalized_fname_with_path( is_diff )
+                                         iv_file_id   = is_diff-id
                                          iv_fstate    = is_diff-fstate
                                          iv_index     = lv_tabix ) ).
       ENDIF.
@@ -1155,7 +1138,7 @@ CLASS zcl_abapgit_gui_page_diff_base IMPLEMENTATION.
     ELSE.
       ls_diff_line-new = 'No diffs found'.
       ri_html->add( render_line_split( is_diff_line = ls_diff_line
-                                       iv_filename  = ''
+                                       iv_file_id   = ''
                                        iv_fstate    = ''
                                        iv_index     = 1 ) ).
     ENDIF.
@@ -1211,7 +1194,7 @@ CLASS zcl_abapgit_gui_page_diff_base IMPLEMENTATION.
     IF mi_extra IS BOUND.
       mi_extra->render_line_split_row(
         ii_html      = ri_html
-        iv_filename  = iv_filename
+        iv_file_id   = iv_file_id
         is_diff_line = is_diff_line
         iv_index     = iv_index
         iv_fstate    = iv_fstate

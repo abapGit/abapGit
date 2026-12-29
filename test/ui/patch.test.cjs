@@ -18,7 +18,7 @@ function page(file = "file.abap") {
   const patch = new context.Patch();
   const submissions = [];
   context.submitSapeventForm = (params, action) => submissions.push({
-    action, add: Array.from(params.add), remove: Array.from(params.remove)
+    action, fields: Object.keys(params), selected: Array.from(params.selected)
   });
   return { patch, lines, sections, submissions };
 }
@@ -29,8 +29,8 @@ test("section 1 changes only its own lines, including the submitted selection", 
   patch.onClickSectionCheckbox({ srcElement: { ...sections[0], nodeName: "INPUT" } });
   assert.deepEqual(lines.map(line => line.checked), [true, true, false, false, false]);
   patch.submitPatch("patch_stage");
-  assert.deepEqual(submissions[0], { action: "patch_stage",
-    add: lines.slice(0, 2).map(line => line.id), remove: lines.slice(2).map(line => line.id) });
+  assert.deepEqual(submissions[0], { action: "patch_stage", fields: ["selected"],
+    selected: lines.slice(0, 2).map(line => line.id) });
   patch.onClickSectionCheckbox({ srcElement: { ...sections[0], checked: false, nodeName: "INPUT" } });
   assert.ok(lines.every(line => !line.checked));
 });
@@ -51,4 +51,32 @@ test("file toggle handles characters that are special in a selector string", () 
     assert.deepEqual(lines.map(line => line.checked), [true, true, true, true, false], file);
     assert.deepEqual(sections.map(section => section.checked), [true, true, true, false], file);
   }
+});
+
+test("every action that renders the page again sends the selection", () => {
+  const listeners = {};
+  const element = id => ({ id, addEventListener(type, listener) { listeners[id] = listener } });
+  const lines = [{ id: "patch_line_1_1_1", checked: true }, { id: "patch_line_1_1_2", checked: false }];
+  const context = loadUi({ document: {
+    addEventListener() {},
+    querySelector(selector) {
+      return selector === "html" ? { scrollTop: 0 } : element(selector.slice(1));
+    },
+    querySelectorAll(selector) {
+      if (selector === "input[id^='patch_line']") return lines;
+      assert.equal(selector, "a[id^='refresh'], a[id^='toggle_']");
+      return [element("refresh_all"), element("toggle_hidden_chars")];
+    }
+  } });
+  const submissions = [];
+  context.submitSapeventForm = (params, action) => submissions.push([action, Array.from(params.selected)]);
+  new context.Patch().registerStagePatch();
+  listeners.stage();
+  listeners.refresh_all();
+  listeners.toggle_hidden_chars();
+  assert.deepEqual(submissions, [
+    ["patch_stage", ["patch_line_1_1_1"]],
+    ["refresh_all", ["patch_line_1_1_1"]],
+    ["toggle_hidden_chars", ["patch_line_1_1_1"]]
+  ]);
 });

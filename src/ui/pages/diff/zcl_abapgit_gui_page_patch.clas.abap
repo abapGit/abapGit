@@ -43,7 +43,7 @@ CLASS zcl_abapgit_gui_page_patch DEFINITION
       IMPORTING
         !iv_patch      TYPE string
       EXPORTING
-        !ev_filename   TYPE string
+        !ev_file_id    TYPE string
         !ev_line_index TYPE string
       RAISING
         zcx_abapgit_exception.
@@ -63,18 +63,14 @@ CLASS zcl_abapgit_gui_page_patch DEFINITION
 
   PRIVATE SECTION.
 
-    TYPES ty_patch_action TYPE string .
-
     CONSTANTS:
       BEGIN OF c_patch_actions,
         stage TYPE string VALUE 'patch_stage',
       END OF c_patch_actions .
-    CONSTANTS:
-      BEGIN OF c_patch_action,
-        add    TYPE ty_patch_action VALUE 'add',
-        remove TYPE ty_patch_action VALUE 'remove',
-      END OF c_patch_action .
-    DATA mo_stage TYPE REF TO zcl_abapgit_stage .
+    " Form field with the ids of all ticked lines
+    CONSTANTS c_field_selected TYPE string VALUE 'selected' .
+    " The files with the selection while the page is for review only
+    DATA mt_kept_selection TYPE zif_abapgit_gui_diff=>ty_file_diffs .
     DATA mv_section_count TYPE i .
     DATA ms_object TYPE zif_abapgit_definitions=>ty_item.
     DATA mt_files TYPE zif_abapgit_definitions=>ty_stage_tt.
@@ -85,7 +81,8 @@ CLASS zcl_abapgit_gui_page_patch DEFINITION
     METHODS render_patch
       IMPORTING
         !ii_html      TYPE REF TO zif_abapgit_html
-        !iv_filename  TYPE string
+        !iv_file_id   TYPE string
+        !iv_fstate    TYPE c
         !is_diff_line TYPE zif_abapgit_definitions=>ty_diff
         !iv_index     TYPE sy-tabix
       RAISING
@@ -94,52 +91,56 @@ CLASS zcl_abapgit_gui_page_patch DEFINITION
       IMPORTING
         !ii_html TYPE REF TO zif_abapgit_html
         !is_diff TYPE zif_abapgit_gui_diff=>ty_file_diff .
-    METHODS start_staging
+    METHODS apply_selection
       IMPORTING
         !ii_event TYPE REF TO zif_abapgit_gui_event
       RAISING
         zcx_abapgit_exception .
-    METHODS apply_patch_from_form_fields
-      IMPORTING
-        !ii_event TYPE REF TO zif_abapgit_gui_event
+    METHODS clear_selection
       RAISING
         zcx_abapgit_exception .
+    CLASS-METHODS count_selected_lines
+      IMPORTING
+        !it_diff_files  TYPE zif_abapgit_gui_diff=>ty_file_diffs
+      RETURNING
+        VALUE(rv_count) TYPE i .
     METHODS restore_patch_flags
       IMPORTING
         !it_diff_files_old TYPE zif_abapgit_gui_diff=>ty_file_diffs
       RAISING
         zcx_abapgit_exception .
-    METHODS add_to_stage
-      RAISING
-        zcx_abapgit_exception .
-    METHODS apply_patch_all
-      IMPORTING
-        !iv_patch      TYPE string
-        !iv_patch_flag TYPE abap_bool
-      RAISING
-        zcx_abapgit_exception .
-    METHODS are_all_lines_patched
-      IMPORTING
-        !it_diff                        TYPE zif_abapgit_definitions=>ty_diffs_tt
+    METHODS build_stage
       RETURNING
-        VALUE(rv_are_all_lines_patched) TYPE abap_bool .
-    METHODS apply_patch_for
+        VALUE(ro_stage) TYPE REF TO zcl_abapgit_stage
+      RAISING
+        zcx_abapgit_exception .
+    CLASS-METHODS are_all_changes_selected
       IMPORTING
-        !iv_filename   TYPE string
-        !iv_line_index TYPE string
-        !iv_patch_flag TYPE abap_bool
+        !it_diff               TYPE zif_abapgit_definitions=>ty_diffs_tt
+      RETURNING
+        VALUE(rv_all_selected) TYPE abap_bool .
+    CLASS-METHODS is_file_selectable
+      IMPORTING
+        !is_diff             TYPE zif_abapgit_gui_diff=>ty_file_diff
+      RETURNING
+        VALUE(rv_selectable) TYPE abap_bool .
+    METHODS set_line_selected
+      IMPORTING
+        !ii_diff      TYPE REF TO zif_abapgit_diff
+        !is_diff_line TYPE zif_abapgit_definitions=>ty_diff
+        !iv_selected  TYPE abap_bool
       RAISING
         zcx_abapgit_exception .
     METHODS get_diff_object
       IMPORTING
-        !iv_filename   TYPE string
+        !iv_file_id    TYPE string
       RETURNING
-        VALUE(ro_diff) TYPE REF TO zif_abapgit_diff
+        VALUE(ri_diff) TYPE REF TO zif_abapgit_diff
       RAISING
         zcx_abapgit_exception .
     METHODS get_diff_line
       IMPORTING
-        !io_diff       TYPE REF TO zif_abapgit_diff
+        !ii_diff       TYPE REF TO zif_abapgit_diff
         !iv_line_index TYPE string
       RETURNING
         VALUE(rs_diff) TYPE zif_abapgit_definitions=>ty_diff
@@ -188,7 +189,10 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
                   iv_id  = 'stage'
                   iv_typ = zif_abapgit_html=>c_action_type-dummy ).
 
-    add_view_sub_menu( io_menu ).
+    " Dummy links, the actions are sent with the selection in JS (based on ID)
+    add_view_sub_menu(
+      io_menu = io_menu
+      iv_typ  = zif_abapgit_html=>c_action_type-dummy ).
 
     io_menu->add( iv_txt = 'Back'
                   iv_act = zif_abapgit_definitions=>c_action-go_back ).
@@ -196,15 +200,78 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD add_to_stage.
+  METHOD apply_selection.
 
-    DATA: lt_diff              TYPE zif_abapgit_definitions=>ty_diffs_tt,
-          lv_something_patched TYPE abap_bool,
-          ls_status            TYPE zif_abapgit_definitions=>ty_result,
-          lv_patch             TYPE xstring,
-          lo_git_add_patch     TYPE REF TO zcl_abapgit_git_add_patch.
+    DATA:
+      lt_selected   TYPE string_table,
+      lv_selected   LIKE LINE OF lt_selected,
+      lv_file_id    TYPE string,
+      lv_line_index TYPE string,
+      li_diff       TYPE REF TO zif_abapgit_diff.
+
+    IF is_review_only( ) = abap_true.
+      RETURN. " The page has no checkboxes, the selection is kept
+    ENDIF.
+
+    " The page always sends all ticked lines, they replace the earlier selection
+    clear_selection( ).
+
+    SPLIT ii_event->form_data( )->get( c_field_selected ) AT ',' INTO TABLE lt_selected.
+
+    LOOP AT lt_selected INTO lv_selected.
+
+      get_patch_data(
+        EXPORTING
+          iv_patch      = lv_selected
+        IMPORTING
+          ev_file_id    = lv_file_id
+          ev_line_index = lv_line_index ).
+
+      li_diff = get_diff_object( lv_file_id ).
+
+      set_line_selected(
+        ii_diff      = li_diff
+        is_diff_line = get_diff_line( ii_diff       = li_diff
+                                      iv_line_index = lv_line_index )
+        iv_selected  = abap_true ).
+
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD are_all_changes_selected.
+
+    FIELD-SYMBOLS <ls_diff> LIKE LINE OF it_diff.
+
+    rv_all_selected = abap_true.
+
+    LOOP AT it_diff ASSIGNING <ls_diff> WHERE patch_flag = abap_false.
+      IF is_patch_line_possible( <ls_diff> ) = abap_true.
+        rv_all_selected = abap_false.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD build_stage.
+
+    " Always a new stage: files deselected since the last one must not stay in it
+    DATA: lt_diff          TYPE zif_abapgit_definitions=>ty_diffs_tt,
+          ls_status        TYPE zif_abapgit_definitions=>ty_result,
+          lv_data          TYPE xstring,
+          lv_all_selected  TYPE abap_bool,
+          lo_git_add_patch TYPE REF TO zcl_abapgit_git_add_patch.
 
     FIELD-SYMBOLS: <ls_diff_file> LIKE LINE OF mt_diff_files.
+
+    IF is_review_only( ) = abap_true.
+      zcx_abapgit_exception=>raise( |Switch off the "Ignore" options in the View menu to stage changes| ).
+    ENDIF.
+
+    CREATE OBJECT ro_stage.
 
     LOOP AT mt_diff_files ASSIGNING <ls_diff_file>.
 
@@ -218,139 +285,72 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
 
       READ TABLE lt_diff TRANSPORTING NO FIELDS
                          WITH KEY patch_flag = abap_true.
-      CHECK sy-subrc = 0.
+      IF sy-subrc <> 0.
+        CONTINUE.
+      ENDIF.
 
-      lv_something_patched = abap_true.
+      lv_all_selected = are_all_changes_selected( lt_diff ).
 
-      CREATE OBJECT lo_git_add_patch
-        EXPORTING
-          it_diff = <ls_diff_file>-o_diff->get( ).
-
-      lv_patch = lo_git_add_patch->get_patch_binary( ).
-
-      IF <ls_diff_file>-lstate = 'D' AND are_all_lines_patched( lt_diff ) = abap_true.
+      IF <ls_diff_file>-lstate = zif_abapgit_definitions=>c_state-deleted AND lv_all_selected = abap_true.
 
         ls_status-lstate = zif_abapgit_definitions=>c_state-deleted.
-        mo_stage->rm(
+        ro_stage->rm(
           iv_path     = <ls_diff_file>-path
           is_status   = ls_status
           iv_filename = <ls_diff_file>-filename ).
 
       ELSE.
 
-        IF <ls_diff_file>-lstate = 'A' AND are_all_lines_patched( lt_diff ) = abap_true.
+        IF <ls_diff_file>-lstate = zif_abapgit_definitions=>c_state-added AND lv_all_selected = abap_true.
           ls_status-lstate = zif_abapgit_definitions=>c_state-added.
         ELSE.
           ls_status-lstate = zif_abapgit_definitions=>c_state-modified.
         ENDIF.
 
-        mo_stage->add(
+        IF lv_all_selected = abap_true.
+          lv_data = <ls_diff_file>-local_data.
+        ELSE.
+          CREATE OBJECT lo_git_add_patch
+            EXPORTING
+              it_diff = lt_diff
+              iv_new  = <ls_diff_file>-local_data
+              iv_old  = <ls_diff_file>-remote_data.
+          lv_data = lo_git_add_patch->get_patch_binary( ).
+        ENDIF.
+
+        ro_stage->add(
           iv_path     = <ls_diff_file>-path
           iv_filename = <ls_diff_file>-filename
           is_status   = ls_status
-          iv_data     = lv_patch ).
+          iv_data     = lv_data ).
 
       ENDIF.
 
     ENDLOOP.
 
-    IF lv_something_patched = abap_false.
-      zcx_abapgit_exception=>raise( |Nothing added| ).
+    IF ro_stage->count( ) = 0.
+      zcx_abapgit_exception=>raise( |Nothing selected| ).
     ENDIF.
 
   ENDMETHOD.
 
 
-  METHOD apply_patch_all.
+  METHOD clear_selection.
 
-    DATA: lv_filename   TYPE string,
-          lt_patch      TYPE string_table,
-          lv_line_index TYPE string.
+    DATA lt_diff TYPE zif_abapgit_definitions=>ty_diffs_tt.
 
-    FIELD-SYMBOLS: <lv_patch>     TYPE LINE OF string_table.
+    FIELD-SYMBOLS <ls_diff_file> LIKE LINE OF mt_diff_files.
+    FIELD-SYMBOLS <ls_diff> LIKE LINE OF lt_diff.
 
-    SPLIT iv_patch AT ',' INTO TABLE lt_patch.
-
-    LOOP AT lt_patch ASSIGNING <lv_patch>.
-
-      get_patch_data(
-        EXPORTING
-          iv_patch      = <lv_patch>
-        IMPORTING
-          ev_filename   = lv_filename
-          ev_line_index = lv_line_index ).
-
-      apply_patch_for( iv_filename   = lv_filename
-                       iv_line_index = lv_line_index
-                       iv_patch_flag = iv_patch_flag ).
-
+    LOOP AT mt_diff_files ASSIGNING <ls_diff_file> WHERE o_diff IS BOUND.
+      lt_diff = <ls_diff_file>-o_diff->get( ).
+      LOOP AT lt_diff ASSIGNING <ls_diff> WHERE patch_flag = abap_true.
+        set_line_selected(
+          ii_diff      = <ls_diff_file>-o_diff
+          is_diff_line = <ls_diff>
+          iv_selected  = abap_false ).
+      ENDLOOP.
     ENDLOOP.
-
-  ENDMETHOD.
-
-
-  METHOD apply_patch_for.
-
-    DATA: lo_diff      TYPE REF TO zif_abapgit_diff,
-          ls_diff_line TYPE zif_abapgit_definitions=>ty_diff,
-          lv_line      TYPE i.
-
-    lo_diff = get_diff_object( iv_filename ).
-
-    ls_diff_line = get_diff_line( io_diff       = lo_diff
-                                  iv_line_index = iv_line_index ).
-
-    CASE ls_diff_line-result.
-      WHEN zif_abapgit_definitions=>c_diff-update
-        OR zif_abapgit_definitions=>c_diff-insert.
-
-        lv_line = ls_diff_line-new_num.
-
-        lo_diff->set_patch_new( iv_line_new   = lv_line
-                                iv_patch_flag = iv_patch_flag ).
-
-      WHEN zif_abapgit_definitions=>c_diff-delete.
-
-        lv_line = ls_diff_line-old_num.
-
-        lo_diff->set_patch_old( iv_line_old   = lv_line
-                                iv_patch_flag = iv_patch_flag ).
-
-    ENDCASE.
-
-  ENDMETHOD.
-
-
-  METHOD apply_patch_from_form_fields.
-
-    DATA:
-      lv_add    TYPE string,
-      lv_remove TYPE string.
-
-    lv_add    = ii_event->form_data( )->get( c_patch_action-add ).
-    lv_remove = ii_event->form_data( )->get( c_patch_action-remove ).
-
-    apply_patch_all( iv_patch      = lv_add
-                     iv_patch_flag = abap_true ).
-
-    apply_patch_all( iv_patch      = lv_remove
-                     iv_patch_flag = abap_false ).
-
-  ENDMETHOD.
-
-
-  METHOD are_all_lines_patched.
-
-    DATA: lv_patch_count TYPE i.
-
-    FIELD-SYMBOLS: <ls_diff> TYPE zif_abapgit_definitions=>ty_diff.
-
-    LOOP AT it_diff ASSIGNING <ls_diff>
-                    WHERE patch_flag = abap_true.
-      lv_patch_count = lv_patch_count + 1.
-    ENDLOOP.
-
-    rv_are_all_lines_patched = boolc( lv_patch_count = lines( it_diff ) ).
 
   ENDMETHOD.
 
@@ -385,7 +385,6 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
 
     " While patching we always want to be in split mode
     CLEAR mv_unified.
-    CREATE OBJECT mo_stage.
 
   ENDMETHOD.
 
@@ -397,7 +396,7 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
     DATA lt_results TYPE zif_abapgit_code_inspector=>ty_results.
 
     " Rebuild against the pushed HEAD; old line numbers and selections are no longer valid
-    CREATE OBJECT mo_stage.
+    CLEAR mt_kept_selection.
     ms_commit = is_commit.
     CLEAR: ms_commit-comment, ms_commit-body.
     refresh_full( ).
@@ -424,6 +423,22 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
         mv_sci_result = zif_abapgit_definitions=>c_sci_result-failed.
       ENDIF.
     ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD count_selected_lines.
+
+    DATA lt_diff TYPE zif_abapgit_definitions=>ty_diffs_tt.
+
+    FIELD-SYMBOLS <ls_diff_file> LIKE LINE OF it_diff_files.
+
+    LOOP AT it_diff_files ASSIGNING <ls_diff_file> WHERE o_diff IS BOUND.
+      lt_diff = <ls_diff_file>-o_diff->get( ).
+      LOOP AT lt_diff TRANSPORTING NO FIELDS WHERE patch_flag = abap_true.
+        rv_count = rv_count + 1.
+      ENDLOOP.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -464,7 +479,7 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
 
 
     lv_line_index = iv_line_index.
-    lt_diff = io_diff->get( ).
+    lt_diff = ii_diff->get( ).
 
     READ TABLE lt_diff INTO rs_diff
                        INDEX lv_line_index.
@@ -479,16 +494,17 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
 
     FIELD-SYMBOLS: <ls_diff_file> LIKE LINE OF mt_diff_files.
 
-    LOOP AT mt_diff_files ASSIGNING <ls_diff_file>.
-      IF get_normalized_fname_with_path( <ls_diff_file> ) = iv_filename.
-        ro_diff = <ls_diff_file>-o_diff.
-        EXIT.
-      ENDIF.
-    ENDLOOP.
-
-    IF ro_diff IS NOT BOUND.
-      zcx_abapgit_exception=>raise( |Invalid filename { iv_filename }| ).
+    READ TABLE mt_diff_files ASSIGNING <ls_diff_file> WITH KEY id = iv_file_id.
+    IF sy-subrc <> 0.
+      zcx_abapgit_exception=>raise( |Invalid file { iv_file_id }| ).
     ENDIF.
+
+    " Checked here too, the page does not offer them
+    IF is_file_selectable( <ls_diff_file> ) = abap_false.
+      zcx_abapgit_exception=>raise( |Changes in { <ls_diff_file>-filename } cannot be selected| ).
+    ENDIF.
+
+    ri_diff = <ls_diff_file>-o_diff.
 
   ENDMETHOD.
 
@@ -497,14 +513,22 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
 
     DATA: lv_section TYPE string.
 
-    CLEAR: ev_filename, ev_line_index.
+    CLEAR: ev_file_id, ev_line_index.
 
     FIND FIRST OCCURRENCE OF REGEX `patch_line` && `_(.*)_(\d)+_(\d+)`
          IN iv_patch
-         SUBMATCHES ev_filename lv_section ev_line_index ##REGEX_POSIX.
+         SUBMATCHES ev_file_id lv_section ev_line_index ##REGEX_POSIX.
     IF sy-subrc <> 0.
       zcx_abapgit_exception=>raise( |Invalid patch| ).
     ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD is_file_selectable.
+
+    " Files changed only in the remote are someone else's changes, committing them would undo these
+    rv_selectable = boolc( is_diff-fstate <> c_fstate-remote AND is_diff-o_diff IS BOUND ).
 
   ENDMETHOD.
 
@@ -524,50 +548,37 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
 
     DATA lt_diff_files_old LIKE mt_diff_files.
 
-    lt_diff_files_old = mt_diff_files.
+    IF mt_kept_selection IS INITIAL.
+      lt_diff_files_old = mt_diff_files.
+    ELSE.
+      lt_diff_files_old = mt_kept_selection.
+    ENDIF.
 
     super->refresh( iv_action ).
 
-    restore_patch_flags( lt_diff_files_old ).
+    IF is_review_only( ) = abap_true.
+      mt_kept_selection = lt_diff_files_old.
+    ELSE.
+      CLEAR mt_kept_selection.
+      restore_patch_flags( lt_diff_files_old ).
+    ENDIF.
 
   ENDMETHOD.
 
 
   METHOD render_patch.
 
-    CONSTANTS:
-      BEGIN OF lc_css_class,
-        patch TYPE string VALUE `patch`,
-      END OF lc_css_class.
+    ii_html->add( |<td class="patch">| ).
 
-    DATA:
-      lv_id                TYPE string,
-      lv_patched           TYPE abap_bool,
-      lv_is_patch_possible TYPE abap_bool.
-
-    " In case an object is falsely detected as changed, filename is empty and there's no diff object
-    IF iv_filename IS NOT INITIAL.
-      lv_patched = get_diff_object( iv_filename )->is_line_patched( iv_index ).
-    ENDIF.
-
-    lv_is_patch_possible = is_patch_line_possible( is_diff_line ).
-
-    IF lv_is_patch_possible = abap_true.
-
-      lv_id = |{ iv_filename }_{ mv_section_count }_{ iv_index }|.
-
-      ii_html->add( |<td class="{ lc_css_class-patch }">| ).
+    IF iv_fstate <> c_fstate-remote
+        AND is_review_only( ) = abap_false
+        AND is_patch_line_possible( is_diff_line ) = abap_true.
       ii_html->add_checkbox(
-          iv_id      = |patch_line_{ lv_id }|
-          iv_checked = lv_patched ).
-      ii_html->add( |</td>| ).
-
-    ELSE.
-
-      ii_html->add( |<td class="{ lc_css_class-patch }">| ).
-      ii_html->add( |</td>| ).
-
+        iv_id      = |patch_line_{ iv_file_id }_{ mv_section_count }_{ iv_index }|
+        iv_checked = is_diff_line-patch_flag ).
     ENDIF.
+
+    ii_html->add( |</td>| ).
 
   ENDMETHOD.
 
@@ -575,7 +586,9 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
   METHOD render_patch_head.
 
     ii_html->add( |<th class="patch">| ).
-    ii_html->add_checkbox( |patch_file_{ get_normalized_fname_with_path( is_diff ) }| ).
+    IF is_file_selectable( is_diff ) = abap_true AND is_review_only( ) = abap_false.
+      ii_html->add_checkbox( |patch_file_{ is_diff-id }| ).
+    ENDIF.
     ii_html->add( '</th>' ).
 
   ENDMETHOD.
@@ -595,7 +608,9 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
   METHOD restore_patch_flags.
 
     DATA:
-      lt_diff_old TYPE zif_abapgit_definitions=>ty_diffs_tt.
+      lt_diff_old TYPE zif_abapgit_definitions=>ty_diffs_tt,
+      lv_dropped  TYPE i,
+      lv_message  TYPE string.
 
     FIELD-SYMBOLS:
       <ls_diff_file>     LIKE LINE OF mt_diff_files,
@@ -612,8 +627,8 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
         CONTINUE. " e.g. new objects
       ENDIF.
 
-      IF <ls_diff_file_old>-o_diff IS NOT BOUND.
-        CONTINUE. " e.g. binary files
+      IF <ls_diff_file_old>-o_diff IS NOT BOUND OR is_file_selectable( <ls_diff_file> ) = abap_false.
+        CONTINUE. " e.g. binary files, or now changed only in the remote
       ENDIF.
 
       lt_diff_old = <ls_diff_file_old>-o_diff->get( ).
@@ -629,13 +644,34 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
 
     ENDLOOP.
 
+    lv_dropped = count_selected_lines( it_diff_files_old ) - count_selected_lines( mt_diff_files ).
+    IF lv_dropped > 0.
+      lv_message = |{ lv_dropped } selected line(s) changed and are no longer selected|.
+      MESSAGE lv_message TYPE 'S' DISPLAY LIKE 'W'.
+    ENDIF.
+
   ENDMETHOD.
 
 
-  METHOD start_staging.
+  METHOD set_line_selected.
 
-    apply_patch_from_form_fields( ii_event ).
-    add_to_stage( ).
+    DATA lv_line TYPE i.
+
+    CASE is_diff_line-result.
+      WHEN zif_abapgit_definitions=>c_diff-update
+        OR zif_abapgit_definitions=>c_diff-insert.
+
+        lv_line = is_diff_line-new_num.
+        ii_diff->set_patch_new( iv_line_new   = lv_line
+                                iv_patch_flag = iv_selected ).
+
+      WHEN zif_abapgit_definitions=>c_diff-delete.
+
+        lv_line = is_diff_line-old_num.
+        ii_diff->set_patch_old( iv_line_old   = lv_line
+                                iv_patch_flag = iv_selected ).
+
+    ENDCASE.
 
   ENDMETHOD.
 
@@ -653,7 +689,9 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
     mv_section_count = mv_section_count + 1.
 
     ii_html->add( |<th class="patch">| ).
-    ii_html->add_checkbox( |patch_section_{ get_normalized_fname_with_path( is_diff ) }_{ mv_section_count }| ).
+    IF is_file_selectable( is_diff ) = abap_true AND is_review_only( ) = abap_false.
+      ii_html->add_checkbox( |patch_section_{ is_diff-id }_{ mv_section_count }| ).
+    ENDIF.
     ii_html->add( '</th>' ).
 
   ENDMETHOD.
@@ -684,7 +722,8 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
   METHOD zif_abapgit_gui_diff_extra~render_line_split_row.
 
     render_patch( ii_html      = ii_html
-                  iv_filename  = iv_filename
+                  iv_file_id   = iv_file_id
+                  iv_fstate    = iv_fstate
                   is_diff_line = is_diff_line
                   iv_index     = iv_index ).
 
@@ -704,11 +743,11 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
     CASE ii_event->mv_action.
       WHEN c_patch_actions-stage.
 
-        start_staging( ii_event ).
+        apply_selection( ii_event ).
 
         rs_handled-page = zcl_abapgit_gui_page_commit=>create(
           ii_repo_online = mi_repo_online
-          io_stage       = mo_stage
+          io_stage       = build_stage( )
           io_patch       = me
           is_commit      = ms_commit
           iv_sci_result  = mv_sci_result ).
@@ -719,11 +758,15 @@ CLASS zcl_abapgit_gui_page_patch IMPLEMENTATION.
 
         IF is_refresh( ii_event->mv_action ) = abap_true.
 
-          apply_patch_from_form_fields( ii_event ).
+          apply_selection( ii_event ).
           refresh( ii_event->mv_action ).
           rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
 
         ELSE.
+
+          IF ii_event->mv_action CP 'toggle_*'. " View options, they render the page again
+            apply_selection( ii_event ).
+          ENDIF.
 
           rs_handled = super->zif_abapgit_gui_event_handler~on_event( ii_event ).
 

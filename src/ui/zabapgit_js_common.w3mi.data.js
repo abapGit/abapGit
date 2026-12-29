@@ -2369,10 +2369,10 @@ function setKeyBindings(oKeyMap) {
 // === Patch (git add -p) ===
 
 // A file checkbox sets all its sections and lines, a section all its lines.
-// The ids:
-//   patch_file_<file>                    patch_file_zcl_foo.clas.abap
-//   patch_section_<file>_<section>       patch_section_zcl_foo.clas.abap_1
-//   patch_line_<file>_<section>_<line>   patch_line_zcl_foo.clas.abap_1_25
+// The ids, <file> is the number of the file on the page:
+//   patch_file_<file>                    patch_file_3
+//   patch_section_<file>_<section>       patch_section_3_1
+//   patch_line_<file>_<section>_<line>   patch_line_3_1_25
 
 function PatchFile(sId) {
   var oRegex = new RegExp("(" + this.ID + ")_(.*$)");
@@ -2527,13 +2527,14 @@ Patch.prototype.clickAllLineCheckboxesInSection = function(oSection, bChecked) {
 };
 
 Patch.prototype.registerStagePatch = function() {
-  var elStage        = document.querySelector("#" + this.ID.STAGE);
-  var REFRESH_PREFIX = "refresh";
+  var elStage = document.querySelector("#" + this.ID.STAGE);
 
   elStage.addEventListener("click", this.submitPatch.bind(this, this.ACTION.PATCH_STAGE));
 
-  var aRefresh = document.querySelectorAll("[id*=" + REFRESH_PREFIX + "]");
-  [].forEach.call(aRefresh, function(el) {
+  // The other actions that render the page again, their id is the action. They
+  // send the selection too, or the latest ticks would be lost.
+  var aActions = document.querySelectorAll("a[id^='refresh'], a[id^='toggle_']");
+  [].forEach.call(aActions, function(el) {
     el.addEventListener("click", memorizeScrollPosition(this.submitPatch.bind(this, el.id)).bind(this));
   }.bind(this));
 
@@ -2551,19 +2552,17 @@ Patch.prototype.registerStagePatch = function() {
   }.bind(this));
 };
 
+// Sends all ticked lines. The server replaces its selection with them.
 Patch.prototype.submitPatch = function(action) {
-  var aAddPatch    = this.collectElementsForCheckboxId(PatchLine.prototype.ID, true);
-  var aRemovePatch = this.collectElementsForCheckboxId(PatchLine.prototype.ID, false);
-
-  submitSapeventForm({ add: aAddPatch, remove: aRemovePatch }, action, "post");
+  submitSapeventForm({ selected: this.collectSelectedLines() }, action, "post");
 };
 
-Patch.prototype.collectElementsForCheckboxId = function(sId, bChecked) {
-  var sSelector = this.buildSelectorInputStartsWithId(sId);
+Patch.prototype.collectSelectedLines = function() {
+  var sSelector = this.buildSelectorInputStartsWithId(PatchLine.prototype.ID);
 
   return [].slice.call(document.querySelectorAll(sSelector))
     .filter(function(elem) {
-      return (elem.checked === bChecked);
+      return elem.checked;
     }).map(function(elem) {
       return elem.id;
     });
