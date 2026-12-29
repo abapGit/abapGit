@@ -25,6 +25,13 @@ CLASS ltcl_calculate_patch DEFINITION FINAL FOR TESTING
 
       no_newline_marker_removed FOR TESTING RAISING cx_static_check,
       mixed_final_newline FOR TESTING RAISING cx_static_check,
+      newline_added_not_ticked FOR TESTING RAISING cx_static_check,
+      newline_added_ticked FOR TESTING RAISING cx_static_check,
+      newline_removed_ticked FOR TESTING RAISING cx_static_check,
+      both_without_final_newline FOR TESTING RAISING cx_static_check,
+      last_lines_deleted FOR TESTING RAISING cx_static_check,
+      last_lines_not_deleted FOR TESTING RAISING cx_static_check,
+      all_lines_deleted FOR TESTING RAISING cx_static_check,
 
       unknown_result_type FOR TESTING RAISING cx_static_check.
 
@@ -45,7 +52,19 @@ CLASS ltcl_calculate_patch DEFINITION FINAL FOR TESTING
       then_patch_should_be
         IMPORTING
           iv_exp_patch TYPE string,
-      then_exception_is_raised.
+      then_exception_is_raised,
+
+      " Tick the given lines of the new and the old file, and return the new content
+      patch_content
+        IMPORTING
+          iv_old            TYPE string
+          iv_new            TYPE string
+          iv_tick_new       TYPE i OPTIONAL
+          iv_tick_old       TYPE i OPTIONAL
+        RETURNING
+          VALUE(rv_content) TYPE string
+        RAISING
+          zcx_abapgit_exception.
 
     DATA:
       mt_diff  TYPE zif_abapgit_definitions=>ty_diffs_tt,
@@ -714,6 +733,120 @@ CLASS ltcl_calculate_patch IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       act = lv_patched
       exp = lv_new ).
+
+  ENDMETHOD.
+
+
+  METHOD patch_content.
+
+    DATA: li_diff  TYPE REF TO zif_abapgit_diff,
+          lo_patch TYPE REF TO zcl_abapgit_git_add_patch,
+          lv_old   TYPE xstring,
+          lv_new   TYPE xstring.
+
+    lv_old = zcl_abapgit_convert=>string_to_xstring_utf8( iv_old ).
+    lv_new = zcl_abapgit_convert=>string_to_xstring_utf8( iv_new ).
+
+    li_diff = zcl_abapgit_diff_factory=>get( )->create(
+      iv_new = lv_new
+      iv_old = lv_old ).
+
+    IF iv_tick_new IS NOT INITIAL.
+      li_diff->set_patch_new(
+        iv_line_new   = iv_tick_new
+        iv_patch_flag = abap_true ).
+    ENDIF.
+    IF iv_tick_old IS NOT INITIAL.
+      li_diff->set_patch_old(
+        iv_line_old   = iv_tick_old
+        iv_patch_flag = abap_true ).
+    ENDIF.
+
+    CREATE OBJECT lo_patch
+      EXPORTING
+        it_diff = li_diff->get( )
+        iv_new  = lv_new
+        iv_old  = lv_old.
+
+    rv_content = zcl_abapgit_convert=>xstring_to_string_utf8( lo_patch->get_patch_binary( ) ).
+
+  ENDMETHOD.
+
+
+  METHOD newline_added_not_ticked.
+
+    " Only the first line is ticked, the missing newline of the remote stays missing
+    cl_abap_unit_assert=>assert_equals(
+      act = patch_content( iv_old      = |a\nb\nc|
+                           iv_new      = |x\nb\nc\n|
+                           iv_tick_new = 1 )
+      exp = |x\nb\nc| ).
+
+  ENDMETHOD.
+
+
+  METHOD newline_added_ticked.
+
+    cl_abap_unit_assert=>assert_equals(
+      act = patch_content( iv_old      = |a\nb\nc|
+                           iv_new      = |x\nb\nc\n|
+                           iv_tick_new = 3 )
+      exp = |a\nb\nc\n| ).
+
+  ENDMETHOD.
+
+
+  METHOD newline_removed_ticked.
+
+    cl_abap_unit_assert=>assert_equals(
+      act = patch_content( iv_old      = |a\nb\nc\n|
+                           iv_new      = |x\nb\nc|
+                           iv_tick_new = 3 )
+      exp = |a\nb\nc| ).
+
+  ENDMETHOD.
+
+
+  METHOD both_without_final_newline.
+
+    cl_abap_unit_assert=>assert_equals(
+      act = patch_content( iv_old      = |a\nb\nc|
+                           iv_new      = |x\ny\nc|
+                           iv_tick_new = 1 )
+      exp = |x\nb\nc| ).
+
+  ENDMETHOD.
+
+
+  METHOD last_lines_deleted.
+
+    " b becomes the last line, as in the new file
+    cl_abap_unit_assert=>assert_equals(
+      act = patch_content( iv_old      = |a\nb\nc|
+                           iv_new      = |x\nb|
+                           iv_tick_old = 3 )
+      exp = |a\nb| ).
+
+  ENDMETHOD.
+
+
+  METHOD last_lines_not_deleted.
+
+    cl_abap_unit_assert=>assert_equals(
+      act = patch_content( iv_old      = |a\nb\nc|
+                           iv_new      = |x\nb|
+                           iv_tick_new = 1 )
+      exp = |x\nb\nc| ).
+
+  ENDMETHOD.
+
+
+  METHOD all_lines_deleted.
+
+    cl_abap_unit_assert=>assert_initial( patch_content(
+      iv_old      = |a\n|
+      iv_new      = ||
+      iv_tick_old = 1 ) ).
 
   ENDMETHOD.
 
