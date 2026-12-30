@@ -714,6 +714,7 @@ CLASS zcl_abapgit_git_porcelain IMPLEMENTATION.
           lv_pack      TYPE xstring,
           ls_object    LIKE LINE OF et_new_objects,
           ls_commit    TYPE zcl_abapgit_git_pack=>ty_commit,
+          lv_old       TYPE zif_abapgit_git_definitions=>ty_sha1,
           lv_uindex    TYPE sy-index,
           li_exit      TYPE REF TO zif_abapgit_exit.
 
@@ -808,8 +809,6 @@ CLASS zcl_abapgit_git_porcelain IMPLEMENTATION.
       ls_object-index = lv_uindex.
       APPEND ls_object TO et_new_objects.
     ENDLOOP.
-    DATA lv_pack TYPE xstring.
-    DATA lv_old  TYPE zif_abapgit_git_definitions=>ty_sha1.
 
     build_push_objects(
       EXPORTING
