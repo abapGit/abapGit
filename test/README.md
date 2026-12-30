@@ -16,7 +16,17 @@ Runs automatically for every push, not a required status check
 
 Note that the integration tests are not installed on systems, edit in vscode or copy pasta
 
-`cd test/gitea && npm install && npm run gitea && cd ../../ && npm run integration`
+The tests run against [HitHub](https://github.com/larshp/hithub), `ZCL_ABAPGIT_HITHUB`. The commit
+used is pinned in `test/hithub/package.json`. Start it in a separate terminal, it keeps running:
+
+`cd test/hithub && npm run setup && npm start`
+
+Then run the tests from the root folder:
+
+`npm run integration`
+
+The test for `ZCL_ABAPGIT_GITEA` is skipped in `test/abap_transpile.json`. To run it, remove the skip
+and start Gitea with `cd test/gitea && npm install && npm run gitea`
 
 ## Integration Testing - UI
 
