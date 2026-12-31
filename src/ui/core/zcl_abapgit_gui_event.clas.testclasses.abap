@@ -179,6 +179,7 @@ CLASS ltcl_html_action_utils DEFINITION FOR TESTING RISK LEVEL HARMLESS
     METHODS parse_post_form_data FOR TESTING.
     METHODS parse_fields_webgui FOR TESTING.
     METHODS parse_fields_webgui_namespace FOR TESTING.
+    METHODS parse_fields_webgui_multiline FOR TESTING.
     METHODS parse_fields_special_chars FOR TESTING.
 
   PRIVATE SECTION.
@@ -526,6 +527,43 @@ CLASS ltcl_html_action_utils IMPLEMENTATION.
       iv_index = 3
       iv_name  = 'FILENAME'
       iv_value = '#nsp#tax_sm30.fugr.screen_0001.abap' ).
+
+  ENDMETHOD.
+
+  METHOD parse_fields_webgui_multiline.
+
+    DATA lv_body TYPE string.
+
+    lv_body = |First line{ cl_abap_char_utilities=>newline }Second line|.
+
+    " ITS renames fields with line breaks
+    _given_string_is( |comment=Test&mltlnzz_body[]={ lv_body }&mltlnzz_[]=x&mltlnzz_other=y&list[]=z| ).
+
+    _when_fields_are_parsed( ).
+    _then_field_count_should_be( 5 ).
+
+    _then_fields_should_be(
+      iv_index = 1
+      iv_name  = 'comment'
+      iv_value = 'Test' ).
+    _then_fields_should_be(
+      iv_index = 2
+      iv_name  = 'body'
+      iv_value = lv_body ).
+
+    " Other names are kept
+    _then_fields_should_be(
+      iv_index = 3
+      iv_name  = 'mltlnzz_[]'
+      iv_value = 'x' ).
+    _then_fields_should_be(
+      iv_index = 4
+      iv_name  = 'mltlnzz_other'
+      iv_value = 'y' ).
+    _then_fields_should_be(
+      iv_index = 5
+      iv_name  = 'list[]'
+      iv_value = 'z' ).
 
   ENDMETHOD.
 
