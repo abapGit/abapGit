@@ -400,6 +400,36 @@ function submitFormById(id) {
   submitForm(document.getElementById(id));
 }
 
+// SAP GUI for Java decodes the form data before ABAP gets it, so an "&" in a value
+// would end the value there. SAP GUI for Windows keeps the "&" encoded, but not a "%"
+// (a typed "%26" became "&"). Encode both once more, zcl_abapgit_gui_event decodes
+// them. WebGUI collects the values itself. IE does not have this event.
+function protectFormData(event) {
+  if (gEnv.isWebGui) return;
+  if (/^https?:/i.test(event.target.getAttribute("action"))) return; // not for ABAP, e.g. the HTML validator
+
+  function encode(text) {
+    return text.replace(/%/g, "%25").replace(/&/g, "%26");
+  }
+
+  var formData  = event.formData;
+  var entries   = [];
+  var isChanged = false;
+  formData.forEach(function(value, name) {
+    entries.push({ name: name, value: value });
+    if (/[%&]/.test(name) || (typeof value === "string" && /[%&]/.test(value))) isChanged = true;
+  });
+  if (!isChanged) return; // the usual case, Stage sends thousands of files
+  entries.forEach(function(entry) {
+    formData.delete(entry.name);
+  });
+  entries.forEach(function(entry) {
+    formData.append(encode(entry.name), typeof entry.value === "string" ? encode(entry.value) : entry.value);
+  });
+}
+
+document.addEventListener("formdata", protectFormData);
+
 // Show the error banner again for a later error, so users can report it.
 // Only the first error, and only from common.js or inline page scripts (not
 // from ITS on WebGUI, other origins only report "Script error.").

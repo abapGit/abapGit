@@ -130,3 +130,64 @@ test("an explicitly supplied ITS form keeps user fields and normalizes valueless
     { name: "PARAMS", value: "save" }, { name: "message", value: "keep me" }, { name: undefined, value: "" }
   ]);
 });
+
+// The entries the browser sends after the formdata listeners of the page ran
+function sentFormData(env, entries, action = "sapevent:go") {
+  const listeners = [];
+  const context = loadUi({ navigator: { userAgent: "Edg" }, document: {
+    addEventListener(type, listener) { if (type === "formdata") listeners.push(listener); },
+    querySelector() { return null; }
+  } });
+  context.setEnvironment(env);
+  const formData = new FormData();
+  entries.forEach(([name, value]) => formData.append(name, value));
+  const target = { getAttribute: name => name === "action" ? action : null };
+  listeners.forEach(listener => listener({ formData, target }));
+  return Array.from(formData.entries());
+}
+
+for (const isSapGuiForWindows of [false, true]) {
+  test(`form values keep "&" and "%", SAP GUI for Windows: ${isSapGuiForWindows}`, () => {
+    assert.deepEqual(sentFormData({ isWebGui: false, isSapGuiForWindows }, [
+      ["comment", "A & B + 100% %26"],
+      ["same", "1"],
+      ["path&x", "ok"],
+      ["same", "2&3"]
+    ]), [
+      ["comment", "A %26 B + 100%25 %2526"],
+      ["same", "1"],
+      ["path%26x", "ok"],
+      ["same", "2%263"]
+    ]);
+  });
+}
+
+test("SAP GUI for HTML gets the form values as they are", () => {
+  const entries = [["comment", "A & B 100%"]];
+  assert.deepEqual(sentFormData({ isWebGui: true, isSapGuiForWindows: false }, entries), entries);
+});
+
+test("a file in a form stays a file", () => {
+  const [[name, file]] = sentFormData({ isWebGui: false }, [["file", new File(["x"], "a&b.txt")]]);
+  assert.equal(name, "file");
+  assert.equal(file.name, "a&b.txt");
+});
+
+test("a form for a web site is sent as it is", () => {
+  const entries = [["fragment", "<a href=\"?x=1&y=2\">100%</a>"]];
+  assert.deepEqual(sentFormData({ isWebGui: false }, entries, "https://validator.w3.org/nu/"), entries);
+});
+
+test("form data without special characters is not rebuilt", () => {
+  const listeners = [];
+  const context = loadUi({ document: {
+    addEventListener(type, listener) { if (type === "formdata") listeners.push(listener); },
+    querySelector() { return null; }
+  } });
+  context.setEnvironment({ isWebGui: false });
+  const formData = new FormData();
+  formData.append("/src/zfoo.prog.abap", "A");
+  formData.delete = formData.append = () => assert.fail("rebuilt");
+  assert.equal(listeners.length, 1);
+  listeners[0]({ formData, target: { getAttribute: () => "sapevent:stage_commit" } });
+});
