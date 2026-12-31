@@ -427,6 +427,9 @@ CLASS zcl_abapgit_code_inspector IMPLEMENTATION.
         lv_count = lines( lo_set->iobjlst-objects ).
         IF lv_count = 0.
           " no objects, nothing to check
+          IF iv_save = abap_true.
+            mv_success = abap_true.
+          ENDIF.
           RETURN.
         ENDIF.
 
