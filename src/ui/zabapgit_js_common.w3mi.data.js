@@ -2319,6 +2319,14 @@ Hotkeys.prototype.onkeydown = function(oEvent) {
     if (sKey !== "^Shift+Enter" || !activeForm || activeForm.id !== "commit-form") return;
   }
 
+  // Enter belongs to the control with the focus, such as "Cancel" or a read-only
+  // field of another form. Not on repeat: a key still held down must not confirm
+  // the next page.
+  if (sKey === "Enter") {
+    var focused = document.activeElement;
+    if (oEvent.repeat || focused && /^(A|BUTTON|INPUT|SELECT|TEXTAREA)$/.test(focused.nodeName)) return;
+  }
+
   var fnHotkey = this.oKeyMap[sKey];
 
   if (fnHotkey) {
@@ -3198,6 +3206,9 @@ function findSapEventElements(action) {
         target = el.hrefsav || el.href || el.getAttribute("formaction") || "";
         if (!/sapevent/i.test(target)) return false;
       }
+      // Not in the parameters: "commit" must not match the help link
+      // "url?url=...guide-stage-commit.html"
+      if (action.indexOf("?") < 0) target = target.replace(/((?:^|sapevent:)[\w-]+)\?.*$/i, "$1");
       return re.test(target);
     });
 }

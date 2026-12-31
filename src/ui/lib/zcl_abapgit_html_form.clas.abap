@@ -548,7 +548,10 @@ CLASS zcl_abapgit_html_form IMPLEMENTATION.
 
       WHEN zif_abapgit_html_form=>c_cmd_type-input_main.
 
-        ii_html->add( |<input type="submit" value="{ is_cmd-label }" class="main" id="main-button">| ).
+        " The event is on the form, data-sapevent is for the hotkeys
+        ii_html->add( |<input type="submit" value="{ is_cmd-label }" class="main" id="main-button"|
+                   && | data-sapevent="{ escape( val    = is_cmd-action
+                                                 format = cl_abap_format=>e_html_attr ) }">| ).
 
       WHEN OTHERS.
         ASSERT 0 = 1.
