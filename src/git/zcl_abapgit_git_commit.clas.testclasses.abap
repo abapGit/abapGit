@@ -10,6 +10,7 @@ CLASS ltcl_test DEFINITION FOR TESTING
 
     METHODS:
       parse_commits FOR TESTING RAISING zcx_abapgit_exception,
+      parse_signed_commits FOR TESTING RAISING zcx_abapgit_exception,
       check_author_regex FOR TESTING RAISING zcx_abapgit_exception.
 
 ENDCLASS.
@@ -51,6 +52,39 @@ CLASS ltcl_test IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
       act = ls_commit-message
       exp = 'VIEW' ).
+
+  ENDMETHOD.
+
+  METHOD parse_signed_commits.
+
+    DATA: lt_objects         TYPE zif_abapgit_definitions=>ty_objects_tt,
+          lt_commits         TYPE zif_abapgit_git_definitions=>ty_commit_tt,
+          ls_commit          LIKE LINE OF lt_commits,
+          ls_object          LIKE LINE OF lt_objects,
+          ls_git_pack_commit TYPE zcl_abapgit_git_pack=>ty_commit.
+
+    ls_object-type               = zif_abapgit_git_definitions=>c_type-commit.
+    ls_git_pack_commit-tree      = '9c57b8a913de0e975360c2a0c0d686070aba49ee'.
+    ls_git_pack_commit-author    = 'larshp <larshp@hotmail.com> 1532611350 +0000'.
+    ls_git_pack_commit-committer = 'larshp <larshp@hotmail.com> 1532611350 +0000'.
+    ls_git_pack_commit-gpgsig    = zcl_abapgit_git_pack=>format_gpgsig(
+      |-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----| ).
+    ls_git_pack_commit-body      = |Signed commit subject\n\nBody detail|.
+    ls_object-data               = zcl_abapgit_git_pack=>encode_commit( ls_git_pack_commit ).
+    APPEND ls_object TO lt_objects.
+
+    lt_commits = zcl_abapgit_git_commit=>parse_commits( lt_objects ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = lines( lt_commits )
+      exp = 1 ).
+
+    READ TABLE lt_commits INTO ls_commit INDEX 1.
+    cl_abap_unit_assert=>assert_subrc( ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = ls_commit-message
+      exp = 'Signed commit subject' ).
 
   ENDMETHOD.
 
