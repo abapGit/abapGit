@@ -73,6 +73,11 @@ CLASS zcl_abapgit_gui_event DEFINITION
     CLASS-METHODS field_keys_to_upper
       CHANGING
         !ct_fields TYPE ty_name_value_tt .
+    CLASS-METHODS get_original_name
+      IMPORTING
+        !iv_name       TYPE string
+      RETURNING
+        VALUE(rv_name) TYPE string .
     CLASS-METHODS unescape
       IMPORTING
         !iv_string       TYPE string
@@ -142,6 +147,28 @@ CLASS zcl_abapgit_gui_event IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD get_original_name.
+
+    CONSTANTS lc_prefix TYPE string VALUE 'mltlnzz_'.
+    CONSTANTS lc_suffix TYPE string VALUE '[]'.
+
+    DATA lv_length TYPE i.
+
+    rv_name = iv_name.
+
+    " On the HTML GUI, ITS renames fields if the value has line breaks:
+    " "body" is sent as "mltlnzz_body[]"
+    lv_length = strlen( iv_name ) - strlen( lc_prefix ) - strlen( lc_suffix ).
+    IF lv_length > 0 AND iv_name CP |{ lc_prefix }*{ lc_suffix }|.
+      rv_name = substring(
+        val = iv_name
+        off = strlen( lc_prefix )
+        len = lv_length ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD new.
     CREATE OBJECT ro_instance
       EXPORTING
@@ -171,6 +198,7 @@ CLASS zcl_abapgit_gui_event IMPLEMENTATION.
       ls_field-name = unescape( substring_before(
         val = <lv_substring>
         sub = '=' ) ).
+      ls_field-name = get_original_name( ls_field-name ).
 
       ls_field-value = unescape( substring_after(
         val = <lv_substring>
