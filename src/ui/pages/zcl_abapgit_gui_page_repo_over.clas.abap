@@ -79,7 +79,7 @@ CLASS zcl_abapgit_gui_page_repo_over DEFINITION
         zcx_abapgit_exception.
     METHODS set_filter
       IMPORTING
-        it_postdata TYPE zif_abapgit_html_viewer=>ty_post_data
+        iv_filter TYPE string
       RAISING
         zcx_abapgit_exception.
 
@@ -918,19 +918,8 @@ CLASS zcl_abapgit_gui_page_repo_over IMPLEMENTATION.
 
 
   METHOD set_filter.
-
-    FIELD-SYMBOLS <lv_postdata> LIKE LINE OF it_postdata.
-
-    READ TABLE it_postdata ASSIGNING <lv_postdata> INDEX 1.
-    IF sy-subrc = 0.
-      FIND FIRST OCCURRENCE OF REGEX `filter=(.*)`
-        IN <lv_postdata>
-        SUBMATCHES ms_list_settings-filter ##REGEX_POSIX.
-    ENDIF.
-
-    ms_list_settings-filter = condense( ms_list_settings-filter ).
+    ms_list_settings-filter = condense( iv_filter ).
     save_settings( ).
-
   ENDMETHOD.
 
 
@@ -995,7 +984,7 @@ CLASS zcl_abapgit_gui_page_repo_over IMPLEMENTATION.
 
       WHEN c_action-apply_filter.
 
-        set_filter( ii_event->mt_postdata ).
+        set_filter( ii_event->form_data( )->get( 'filter' ) ).
         rs_handled-state = zcl_abapgit_gui=>c_event_state-re_render.
 
       WHEN c_action-label_filter.
