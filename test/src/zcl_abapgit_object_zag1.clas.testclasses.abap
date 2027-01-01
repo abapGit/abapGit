@@ -91,7 +91,7 @@ CLASS ltcl_test IMPLEMENTATION.
 
     ASSERT sy-sysid = 'ABC'.
 
-    lv_url = zcl_abapgit_gitea=>create_repo( 'repo-' && cl_system_uuid=>if_system_uuid_static~create_uuid_x16( ) ).
+    lv_url = zcl_abapgit_hithub=>create_repo( 'repo-' && cl_system_uuid=>if_system_uuid_static~create_uuid_x16( ) ).
 
     zcl_abapgit_object_zag1=>upsert(
       iv_name    = 'ZAG1_NAME'

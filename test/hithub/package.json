@@ -1,0 +1,14 @@
+{
+  "name": "abapgit-hithubtest",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Runs HitHub as the git server for the integration tests",
+  "config": {
+    "commit": "eea21e3b638826df4cd9045e2d4da5524da8df93"
+  },
+  "scripts": {
+    "setup": "node setup.mjs",
+    "start": "cd hithub && node server/index.mjs"
+  },
+  "license": "ISC"
+}
