@@ -826,6 +826,15 @@ CLASS ltcl_git_pack_decode_commit DEFINITION FOR TESTING
       decode2 FOR TESTING
         RAISING zcx_abapgit_exception,
       decode3 FOR TESTING
+        RAISING zcx_abapgit_exception,
+      decode_pgp_signed FOR TESTING
+        RAISING zcx_abapgit_exception,
+      decode_ssh_signed FOR TESTING
+        RAISING zcx_abapgit_exception,
+      decode_x509_signed FOR TESTING
+        RAISING zcx_abapgit_exception,
+      format_gpgsig FOR TESTING,
+      sign_roundtrip FOR TESTING
         RAISING zcx_abapgit_exception.
 
   PRIVATE SECTION.
@@ -837,7 +846,14 @@ CLASS ltcl_git_pack_decode_commit DEFINITION FOR TESTING
       decode
         RAISING zcx_abapgit_exception,
       add
-        IMPORTING iv_string TYPE string.
+        IMPORTING iv_string TYPE string,
+      add_signed_commit
+        IMPORTING iv_begin TYPE string
+                  iv_end   TYPE string,
+      assert_signed
+        IMPORTING iv_begin TYPE string
+                  iv_end   TYPE string
+        RAISING   zcx_abapgit_exception.
 
 ENDCLASS.
 
@@ -925,6 +941,144 @@ CLASS ltcl_git_pack_decode_commit IMPLEMENTATION.
     cl_abap_unit_assert=>assert_char_cp(
       act = ms_raw-body
       exp = 'comment+' ).
+
+  ENDMETHOD.
+
+  METHOD add_signed_commit.
+
+* layout as written by git, signature lines are indented by one space
+    add( `tree tree` ).
+    add( `parent parent1` ).
+    add( `author author` ).
+    add( `committer committer` ).
+    add( `gpgsig ` && iv_begin ).
+    add( ` ` ).
+    add( ` AAAAbase64line1+/=` ).
+    add( ` BBBBbase64line2` ).
+    add( ` ` && iv_end ).
+    add( `` ).
+    add( `subject line` ).
+    add( `` ).
+    add( `body line` ).
+
+  ENDMETHOD.
+
+  METHOD assert_signed.
+
+    DATA lv_exp TYPE string.
+
+    lv_exp = iv_begin && cl_abap_char_utilities=>newline
+      && ` ` && cl_abap_char_utilities=>newline
+      && ` AAAAbase64line1+/=` && cl_abap_char_utilities=>newline
+      && ` BBBBbase64line2` && cl_abap_char_utilities=>newline
+      && ` ` && iv_end && cl_abap_char_utilities=>newline.
+
+    cl_abap_unit_assert=>assert_equals(
+      act = ms_raw-gpgsig
+      exp = lv_exp ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = ms_raw-committer
+      exp = `committer` ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = ms_raw-body
+      exp = `subject line` && cl_abap_char_utilities=>newline
+         && cl_abap_char_utilities=>newline
+         && `body line` && cl_abap_char_utilities=>newline ).
+
+* re-encoding must give the identical object, otherwise the SHA1 changes
+    cl_abap_unit_assert=>assert_equals(
+      act = zcl_abapgit_git_pack=>encode_commit( ms_raw )
+      exp = zcl_abapgit_convert=>string_to_xstring_utf8( mv_str ) ).
+
+  ENDMETHOD.
+
+  METHOD decode_pgp_signed.
+
+    add_signed_commit( iv_begin = `-----BEGIN PGP SIGNATURE-----`
+                       iv_end   = `-----END PGP SIGNATURE-----` ).
+    decode( ).
+    assert_signed( iv_begin = `-----BEGIN PGP SIGNATURE-----`
+                   iv_end   = `-----END PGP SIGNATURE-----` ).
+
+  ENDMETHOD.
+
+  METHOD decode_ssh_signed.
+
+    add_signed_commit( iv_begin = `-----BEGIN SSH SIGNATURE-----`
+                       iv_end   = `-----END SSH SIGNATURE-----` ).
+    decode( ).
+    assert_signed( iv_begin = `-----BEGIN SSH SIGNATURE-----`
+                   iv_end   = `-----END SSH SIGNATURE-----` ).
+
+  ENDMETHOD.
+
+  METHOD decode_x509_signed.
+
+    add_signed_commit( iv_begin = `-----BEGIN SIGNED MESSAGE-----`
+                       iv_end   = `-----END SIGNED MESSAGE-----` ).
+    decode( ).
+    assert_signed( iv_begin = `-----BEGIN SIGNED MESSAGE-----`
+                   iv_end   = `-----END SIGNED MESSAGE-----` ).
+
+  ENDMETHOD.
+
+  METHOD format_gpgsig.
+
+    DATA: lv_armor TYPE string,
+          lv_exp   TYPE string.
+
+* CRLF input with trailing newlines, as an exit might return it
+    lv_armor = `-----BEGIN PGP SIGNATURE-----` && cl_abap_char_utilities=>cr_lf
+      && cl_abap_char_utilities=>cr_lf
+      && `AAAA` && cl_abap_char_utilities=>cr_lf
+      && `-----END PGP SIGNATURE-----` && cl_abap_char_utilities=>cr_lf
+      && cl_abap_char_utilities=>cr_lf.
+
+    lv_exp = `-----BEGIN PGP SIGNATURE-----` && cl_abap_char_utilities=>newline
+      && ` ` && cl_abap_char_utilities=>newline
+      && ` AAAA` && cl_abap_char_utilities=>newline
+      && ` -----END PGP SIGNATURE-----` && cl_abap_char_utilities=>newline.
+
+    cl_abap_unit_assert=>assert_equals(
+      act = zcl_abapgit_git_pack=>format_gpgsig( lv_armor )
+      exp = lv_exp ).
+
+  ENDMETHOD.
+
+  METHOD sign_roundtrip.
+
+    DATA: ls_commit TYPE zcl_abapgit_git_pack=>ty_commit,
+          lv_armor  TYPE string,
+          lv_data   TYPE xstring.
+
+    lv_armor = `-----BEGIN SSH SIGNATURE-----` && cl_abap_char_utilities=>newline
+      && `U1NIU0lH` && cl_abap_char_utilities=>newline
+      && `-----END SSH SIGNATURE-----`.
+
+    ls_commit-tree      = 'tree'.
+    ls_commit-author    = 'author'.
+    ls_commit-committer = 'committer'.
+    ls_commit-body      = 'message'.
+    ls_commit-gpgsig    = zcl_abapgit_git_pack=>format_gpgsig( lv_armor ).
+
+    lv_data = zcl_abapgit_git_pack=>encode_commit( ls_commit ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = zcl_abapgit_convert=>xstring_to_string_utf8_raw( lv_data )
+      exp = `tree tree` && cl_abap_char_utilities=>newline
+         && `author author` && cl_abap_char_utilities=>newline
+         && `committer committer` && cl_abap_char_utilities=>newline
+         && `gpgsig -----BEGIN SSH SIGNATURE-----` && cl_abap_char_utilities=>newline
+         && ` U1NIU0lH` && cl_abap_char_utilities=>newline
+         && ` -----END SSH SIGNATURE-----` && cl_abap_char_utilities=>newline
+         && cl_abap_char_utilities=>newline
+         && `message` ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = zcl_abapgit_git_pack=>decode_commit( lv_data )
+      exp = ls_commit ).
 
   ENDMETHOD.
 
