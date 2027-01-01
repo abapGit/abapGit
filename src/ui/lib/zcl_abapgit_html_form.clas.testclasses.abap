@@ -10,6 +10,7 @@ CLASS ltcl_webgui_actions DEFINITION FINAL FOR TESTING
 
     METHODS setup.
     METHODS command_marker FOR TESTING.
+    METHODS command_marker_desktop FOR TESTING.
     METHODS picker_marker FOR TESTING.
 
 ENDCLASS.
@@ -44,6 +45,22 @@ CLASS ltcl_webgui_actions IMPLEMENTATION.
     cl_abap_unit_assert=>assert_char_cp(
       act = lv_html
       exp = '*class="dialog-commands main">Save</a>*' ).
+  ENDMETHOD.
+
+  METHOD command_marker_desktop.
+    DATA ls_command TYPE zif_abapgit_html_form=>ty_command.
+
+    mo_form->mv_webgui = abap_false.
+    ls_command-label = 'Save'.
+    ls_command-action = 'save?key=1&name=example'.
+    ls_command-cmd_type = zif_abapgit_html_form=>c_cmd_type-input_main.
+    mo_form->render_command(
+      ii_html = mi_html
+      is_cmd  = ls_command ).
+
+    cl_abap_unit_assert=>assert_char_cp(
+      act = mi_html->render( )
+      exp = '<input type="submit"*id="main-button" data-sapevent="save?key=1&amp;name=example">*' ).
   ENDMETHOD.
 
   METHOD picker_marker.

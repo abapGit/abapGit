@@ -45,6 +45,49 @@ function element(nodeName, attrs = {}) {
   };
 }
 
+test("a hotkey does not take the help link for its command", () => {
+  const url  = "url?url=https%3A%2F%2Fdocs.abapgit.org%2Fguide-stage-commit.html";
+  const back = element("A", { "data-sapevent": "back?url=commit" });
+  for (const attrs of [{ "data-sapevent": url }, { href: "sapevent:" + url }, { href: "file:///SAPEVENT:" + url }]) {
+    const help    = element("A", attrs);
+    // As zcl_abapgit_html_form renders them on the desktop
+    const hidden  = element("BUTTON", { type: "submit", formaction: "sapevent:commit" });
+    const command = element("INPUT", { type: "submit", "data-sapevent": "commit" });
+    const context = page([hidden, help, back, command]);
+    assert.equal(context.findSapEventElement("commit"), command);
+    assert.equal(context.findSapEventElement("back"), back);
+    new context.Hotkeys({ Enter: "commit" });
+    assert.equal(help.title, "");
+    assert.match(command.title, /\[Enter\]/);
+  }
+});
+
+test("Enter runs the main command, but not from another control or on repeat", () => {
+  const command = element("INPUT", { type: "submit", "data-sapevent": "commit" });
+  const context = page([command]);
+  let clicks = 0;
+  command.click = () => clicks++;
+  const hotkeys = new context.Hotkeys({ Enter: "commit", c: "commit" });
+  const press = (nodeName, key = "Enter", repeat = false) => {
+    clicks = 0;
+    context.document.activeElement = { nodeName, readOnly: true };
+    hotkeys.onkeydown({ key, repeat, preventDefault() {} });
+    return clicks;
+  };
+  assert.equal(press("BODY"), 1);
+  for (const nodeName of ["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA"]) assert.equal(press(nodeName), 0, nodeName);
+  assert.equal(press("BODY", "Enter", true), 0);
+  assert.equal(press("A", "c"), 1);
+});
+
+test("an action with parameters is found with them", () => {
+  const first  = element("A", { "data-sapevent": "jump?key=1" });
+  const second = element("A", { "data-sapevent": "jump?key=2" });
+  const context = page([first, second]);
+  assert.equal(context.findSapEventElement("jump?key=2"), second);
+  assert.equal(context.findSapEventElement("jump"), first);
+});
+
 test("Enter finds and clicks a WebGUI dialog command with a rewritten href", () => {
   const command = element("A", { "data-sapevent": "save", href: "https://host/webgui#" });
   const context = page([command]);
