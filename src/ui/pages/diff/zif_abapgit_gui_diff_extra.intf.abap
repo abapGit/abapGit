@@ -22,7 +22,7 @@ INTERFACE zif_abapgit_gui_diff_extra PUBLIC.
   METHODS render_line_split_row
     IMPORTING
       !ii_html      TYPE REF TO zif_abapgit_html
-      !iv_filename  TYPE string
+      !iv_file_id   TYPE string
       !is_diff_line TYPE zif_abapgit_definitions=>ty_diff
       !iv_index     TYPE sy-tabix
       !iv_fstate    TYPE ty_char1
